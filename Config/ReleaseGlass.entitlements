@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Release Glass: a native macOS music discography and upcoming-release tracker.
+  SPDX-License-Identifier: GPL-3.0-only
+
+  Entitlements that can't be set from build settings. Xcode merges these with the ones its
+  ENABLE_* settings produce (App Sandbox, outgoing network, read-only user-selected files).
+
+  The app is sandboxed, so Sparkle installs updates through its Installer XPC service
+  (SUEnableInstallerLauncherService in Config/Info.plist). The sandbox only lets the app
+  reach that service through these two Mach service names
+  (https://sparkle-project.org/documentation/sandboxing/).
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spks</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spki</string>
+	</array>
+</dict>
+</plist>

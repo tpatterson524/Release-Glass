@@ -45,6 +45,9 @@ struct ReleaseGlassApp: App {
         .modelContainer(environment.container)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton(updater: environment.updater)
+            }
             CommandGroup(after: .newItem) {
                 Button("Follow Artist…") {
                     NotificationCenter.default.post(name: .openArtistSearch, object: nil)

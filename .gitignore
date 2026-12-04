@@ -1,0 +1,5 @@
+# Release builds, resolved packages and Sparkle tools (scripts/release.sh, scripts/sparkle_tools.sh)
+build/
+
+# macOS Finder metadata
+.DS_Store

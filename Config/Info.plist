@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Release Glass: a native macOS music discography and upcoming-release tracker.
+  SPDX-License-Identifier: GPL-3.0-only
+
+  Keys Xcode can't generate from build settings: everything Sparkle needs. Xcode merges
+  this file with the Info.plist it generates (GENERATE_INFOPLIST_FILE = YES).
+
+  SUFeedURL is empty unless scripts/release.sh builds with SPARKLE_FEED_URL set, so only a
+  published release checks for updates. A copy built in Xcode has the same bundle id as an
+  installed release, and therefore the same Sparkle preferences. If it had the feed and
+  automatic installs were on, quitting it would replace it with the published app.
+
+  SUPublicEDKey is the public half of the Sparkle signing key (account "release-glass" in
+  the releaser's login keychain; see RELEASING.md). Every installed copy trusts this key and
+  no other, so changing it means existing copies never update again.
+-->
+<plist version="1.0">
+<dict>
+	<key>SUFeedURL</key>
+	<string>$(SPARKLE_FEED_URL)</string>
+	<key>SUPublicEDKey</key>
+	<string>bF+lINecjSZxjPwUKeIleJ8iMPQc80iXT744xDJneAQ=</string>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+</dict>
+</plist>

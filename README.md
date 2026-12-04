@@ -156,7 +156,8 @@ MyApp/
 ├── ReleaseGlass/
 │   ├── App/
 │   │   ├── ReleaseGlassApp.swift        # @main, window, menu commands, Settings scene
-│   │   └── AppEnvironment.swift         # Builds and wires the store, sync engine, and schedulers
+│   │   ├── AppEnvironment.swift         # Builds and wires the store, sync engine, schedulers, and updater
+│   │   └── AppUpdater.swift             # Sparkle: daily update checks, Check for Updates…
 │   ├── Core/
 │   │   ├── Models/                      # Artist, Release (+ DatePrecision, ReleaseStatus), ReleaseType
 │   │   └── Persistence/                 # Local SwiftData container, ReleaseStore (@ModelActor, merge logic)
@@ -176,13 +177,39 @@ MyApp/
 │       ├── Providers/                   # ReleaseProvider protocol, iTunes, MusicBrainz, PartialDate
 │       └── Sync/                        # ReleaseSyncEngine, BackgroundScheduler
 ├── Assets.xcassets/                     # App icon set
-└── Release Glass.icon/                  # Icon Composer source
+├── Release Glass.icon/                  # Icon Composer source
+└── LICENSE-Sparkle                      # Sparkle's license, shipped inside the app
+Config/
+├── Info.plist                           # Sparkle keys (feed, public EdDSA key, signed-feed rules)
+└── ReleaseGlass.entitlements            # Sandbox access to Sparkle's installer service
+scripts/                                 # release.sh and its helpers (see RELEASING.md)
+release-notes/                           # One Markdown file per version, shown in the update window
+VERSION                                  # The version the next release will have
 Release Glass.xcodeproj/
 ```
 
 ---
 
-## Getting started
+## Install
+
+1. Download `Release-Glass-<version>.zip` from the
+   [latest release](https://github.com/tpatterson524/Release-Glass/releases/latest), unzip it and drag
+   `Release Glass.app` to Applications.
+2. Open it. The app is notarized, so it opens like any other download.
+
+Updates take care of themselves: the app checks GitHub once a day and offers each new release
+with its notes. **Release Glass ▸ Check for Updates…** checks now. Each update, and the list of
+updates it comes in, is signed, and the app takes nothing that isn't.
+
+You need macOS 26 (Tahoe) or later.
+
+---
+
+## Building from source
+
+A copy you build yourself doesn't update itself: **Check for Updates…** stays greyed out. Only
+published releases look for updates (see [RELEASING.md](RELEASING.md)). To update a copy built
+from source, `git pull` and build again.
 
 ### Requirements
 - **macOS 26** or later (Liquid Glass and `MeshGradient`)
@@ -204,7 +231,8 @@ open "Release Glass.xcodeproj"
 ### Where data lives
 Everything is stored locally in a SwiftData store named `ReleaseGlass.store` inside the app's
 sandbox container. Nothing is sent anywhere except catalog lookups to `itunes.apple.com`,
-`musicbrainz.org`, and `coverartarchive.org`.
+`musicbrainz.org`, and `coverartarchive.org`, and, in a published release, a daily update
+check with GitHub.
 
 ---
 
@@ -222,3 +250,6 @@ Release Glass is not affiliated with or endorsed by Apple or the MetaBrainz Foun
 
 Release Glass is licensed under the **GNU General Public License, version 3 only** (`GPL-3.0-only`).
 See [`LICENSE`](LICENSE) for the full text.
+
+The app carries [Sparkle](https://sparkle-project.org), under its own license, whose text is in
+the app beside its own, in `Contents/Resources/LICENSE-Sparkle`.
