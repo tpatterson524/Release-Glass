@@ -14,6 +14,7 @@
   <img alt="Swift" src="https://img.shields.io/badge/Swift-SwiftUI%20%2B%20SwiftData-orange">
   <img alt="Design" src="https://img.shields.io/badge/design-Liquid%20Glass-8a7cff">
   <img alt="API keys" src="https://img.shields.io/badge/API%20keys-none-brightgreen">
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--only-blue">
 </p>
 
 ---
@@ -214,3 +215,10 @@ sandbox container. Nothing is sent anywhere except catalog lookups to `itunes.ap
 - **Cover Art Archive**: used only for artwork when iTunes has none.
 
 Release Glass is not affiliated with or endorsed by Apple or the MetaBrainz Foundation.
+
+---
+
+## License
+
+Release Glass is licensed under the **GNU General Public License, version 3 only** (`GPL-3.0-only`).
+See [`LICENSE`](LICENSE) for the full text.
