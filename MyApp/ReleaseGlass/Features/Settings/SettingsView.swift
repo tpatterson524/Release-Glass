@@ -17,6 +17,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 //
 
+import AppKit
 import SwiftUI
 
 /// Background syncing, provider status, and MusicBrainz contact configuration. Open with ⌘, once the app is running.
@@ -89,6 +90,10 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 500)
         .onAppear(perform: refreshLoginItem)
+        // Login Items can be changed in System Settings while this window stays open; check again on return.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshLoginItem()
+        }
     }
 
     private func setOpensAtLogin(_ enabled: Bool) {
@@ -101,7 +106,7 @@ struct SettingsView: View {
         refreshLoginItem()
     }
 
-    /// Re-reads the login item, which can also be changed in System Settings while this is open.
+    /// Re-reads the login item's state from macOS.
     private func refreshLoginItem() {
         opensAtLogin = LoginItem.isRegistered
         loginItemNeedsApproval = LoginItem.needsApproval
