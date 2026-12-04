@@ -48,6 +48,31 @@ FEED="https://github.com/$REPO/releases/latest/download/appcast.xml"
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die() { echo "release: $*" >&2; exit 1; }
 
+# What GitHub has for $TAG: "published", "draft", "absent", or "unknown" when it can't be told
+# (gh failed for another reason, such as the network). gh release view finds drafts as well.
+release_state() {
+    local out
+    if out=$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft' 2>&1); then
+        case "$out" in
+            true) echo draft ;;
+            false) echo published ;;
+            *) echo unknown ;;
+        esac
+    else
+        case "$out" in
+            *"release not found"*) echo absent ;;
+            *) echo unknown ;;
+        esac
+    fi
+}
+
+# Remove $TAG from origin and locally. Fails if origin still has it afterwards.
+untag() {
+    git push --delete origin "$TAG" >/dev/null 2>&1 || true
+    git tag -d "$TAG" >/dev/null 2>&1 || true
+    ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1
+}
+
 step "preflight $TAG"
 # Sign by certificate hash rather than by name: a keychain can hold two certificates with the
 # same name (a renewed one beside the old), and codesign rejects an ambiguous name. The awk
@@ -70,7 +95,12 @@ fi
 if [ "$BUILD_ONLY" != 1 ]; then
     git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "tag $TAG already exists locally; bump VERSION, or delete it if the previous attempt did not publish"
     git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1 && die "tag $TAG already exists on origin; bump VERSION first"
-    gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 && die "release $TAG already exists on GitHub"
+    case "$(release_state)" in
+        absent) ;;
+        draft) die "a draft release $TAG exists on GitHub (left by a failed run?); delete it (gh release delete $TAG --repo $REPO) and re-run" ;;
+        published) die "release $TAG already exists on GitHub; bump VERSION first" ;;
+        *) die "could not tell whether release $TAG exists on GitHub (is gh logged in and online?)" ;;
+    esac
 fi
 [ -s "$NOTES" ] || die "no release notes in $NOTES; write what's new in $VERSION first (RELEASING.md)"
 TOOLS=$(scripts/sparkle_tools.sh)
@@ -181,9 +211,25 @@ if ! { git push origin "$TAG" || { sleep 5; git push origin "$TAG"; }; }; then  
 fi
 if ! gh release create "$TAG" --repo "$REPO" --title "Release Glass $VERSION" --generate-notes \
         --notes-file "$OUT/release-notes.md" "$ZIP" "$OUT/appcast/appcast.xml"; then
-    git push --delete origin "$TAG" >/dev/null 2>&1 || true
-    git tag -d "$TAG" >/dev/null
-    die "creating the GitHub release failed; the tag was removed again, re-run to try again"
+    # With files to attach, gh creates the release as a draft, uploads them, and only then
+    # publishes it. A failure in between leaves a draft, and the preflight refuses to run while
+    # any release with this tag exists. So find out what was left before undoing anything:
+    # remove a draft (and then the tag), but never take the tag from a published release.
+    case "$(release_state)" in
+        absent)
+            untag || die "creating the GitHub release failed, and the tag $TAG could not be removed: delete it (git push --delete origin $TAG; git tag -d $TAG), then re-run"
+            die "creating the GitHub release failed; the tag was removed again, re-run to try again" ;;
+        draft)
+            gh release delete "$TAG" --repo "$REPO" --yes >/dev/null 2>&1 || true
+            [ "$(release_state)" = absent ] \
+                || die "creating the GitHub release failed and left a draft release $TAG that could not be deleted. Delete it on GitHub, then the tag (git push --delete origin $TAG; git tag -d $TAG), then re-run"
+            untag || die "creating the GitHub release failed; its draft was deleted, but the tag $TAG could not be removed: delete it (git push --delete origin $TAG; git tag -d $TAG), then re-run"
+            die "creating the GitHub release failed; its draft and the tag were removed again, re-run to try again" ;;
+        published)
+            die "gh reported a failure, but release $TAG is published. The tag was kept. Check https://github.com/$REPO/releases/tag/$TAG: if Release-Glass-$VERSION.zip or appcast.xml is missing, attach it with gh release upload $TAG <file> --repo $REPO" ;;
+        *)
+            die "creating the GitHub release failed, and whether a release $TAG now exists could not be determined. The tag was kept. Check https://github.com/$REPO/releases before re-running" ;;
+    esac
 fi
 echo
 echo "released: https://github.com/$REPO/releases/tag/$TAG"
