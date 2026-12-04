@@ -1,6 +1,6 @@
 //
 // Release Glass: a native macOS music discography and upcoming-release tracker.
-// Copyright (C) 2026 Theo Patterson
+// Copyright (C) 2026 tpatterson524
 //
 // SPDX-License-Identifier: GPL-3.0-only
 //
