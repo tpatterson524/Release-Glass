@@ -1,0 +1,140 @@
+import Foundation
+import SwiftData
+
+/// How exact `Release.releaseDate` is. MusicBrainz often knows only a year or month
+/// for announced releases, so "2026-09" must not display as "1 Sep 2026".
+enum DatePrecision: String, Codable, CaseIterable, Sendable {
+    case unknown, year, month, day
+
+    /// Higher is more exact. Used when merging dates from different providers.
+    var rank: Int {
+        switch self {
+        case .unknown: 0
+        case .year: 1
+        case .month: 2
+        case .day: 3
+        }
+    }
+}
+
+enum ReleaseStatus: Sendable {
+    case tba        // no date yet
+    case upcoming   // date (or the end of its month/year) is still ahead
+    case today      // exact day, and it is today
+    case released
+}
+
+/// One release (album, EP, single, ...) by a followed artist.
+///
+/// Enum-like values are persisted as raw strings and exposed through typed computed
+/// properties; predicates on raw strings are reliable, predicates on enums are not.
+/// Insert a `Release` into a `ModelContext` before wiring up `artist`.
+@Model
+final class Release {
+    var id: UUID = UUID()
+    var title: String = ""
+    var typeRaw: String = ReleaseType.album.rawValue
+
+    var releaseDate: Date?
+    var datePrecisionRaw: String = DatePrecision.unknown.rawValue
+
+    var artworkURL: URL?
+    /// Dominant colours sampled from the artwork, as comma-separated "#RRGGBB" values.
+    /// Computed once per release and cached so the UI never re-samples images.
+    var paletteCSV: String = ""
+    var trackCount: Int?
+    var storeURL: URL?
+
+    // Source identities, used to merge the same release arriving from different providers.
+    var itunesID: String?
+    var musicBrainzReleaseGroupID: String?
+    /// Normalised "artist|title" key. Stored (not computed) so it can be used in predicates.
+    var dedupeKey: String = ""
+
+    // User and sync state
+    var firstSeenAt: Date = Date.now
+    var lastUpdatedAt: Date = Date.now
+    var isNew: Bool = true
+    var isHidden: Bool = false
+    var notifiedAt: Date?
+
+    var artist: Artist?
+
+    init(
+        title: String,
+        artistName: String,
+        type: ReleaseType = .album,
+        releaseDate: Date? = nil,
+        datePrecision: DatePrecision = .day,
+        artworkURL: URL? = nil
+    ) {
+        self.title = title
+        self.typeRaw = type.rawValue
+        self.releaseDate = releaseDate
+        self.datePrecisionRaw = (releaseDate == nil ? DatePrecision.unknown : datePrecision).rawValue
+        self.artworkURL = artworkURL
+        self.dedupeKey = Release.makeDedupeKey(artistName: artistName, title: title)
+    }
+
+    // MARK: Typed accessors
+
+    var type: ReleaseType {
+        get { ReleaseType(rawValue: typeRaw) ?? .other }
+        set { typeRaw = newValue.rawValue }
+    }
+
+    var datePrecision: DatePrecision {
+        get { DatePrecision(rawValue: datePrecisionRaw) ?? .unknown }
+        set { datePrecisionRaw = newValue.rawValue }
+    }
+
+    // MARK: Derived state
+
+    func status(now: Date = .now, calendar: Calendar = .current) -> ReleaseStatus {
+        guard let releaseDate else { return .tba }
+        let today = calendar.startOfDay(for: now)
+
+        switch datePrecision {
+        case .month, .year:
+            // "Sometime in September" stays upcoming until September is over.
+            let unit: Calendar.Component = datePrecision == .month ? .month : .year
+            let end = calendar.dateInterval(of: unit, for: releaseDate)?.end ?? releaseDate
+            return end > today ? .upcoming : .released
+        case .day, .unknown:
+            let day = calendar.startOfDay(for: releaseDate)
+            if day > today { return .upcoming }
+            if day == today { return .today }
+            return .released
+        }
+    }
+
+    var releaseDateLabel: String {
+        guard let releaseDate else { return "TBA" }
+        switch datePrecision {
+        case .year: return releaseDate.formatted(.dateTime.year())
+        case .month: return releaseDate.formatted(.dateTime.month(.wide).year())
+        case .day, .unknown: return releaseDate.formatted(.dateTime.day().month(.abbreviated).year())
+        }
+    }
+
+    // MARK: Deduplication
+
+    /// Folds case, diacritics, punctuation and Apple-style " - Single" / " - EP" title suffixes,
+    /// so the same release from two providers produces the same key.
+    static func makeDedupeKey(artistName: String, title: String) -> String {
+        normalisedKey(artistName) + "|" + normalisedKey(title)
+    }
+
+    /// Lowercased, diacritic-free, alphanumerics only. Also used to compare artist names across providers.
+    static func normalisedKey(_ text: String) -> String {
+        var folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        for suffix in [" - single", " - ep"] where folded.hasSuffix(suffix) {
+            folded.removeLast(suffix.count)
+        }
+        var result = ""
+        result.unicodeScalars.append(
+            contentsOf: folded.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }
+        )
+        return result
+    }
+}

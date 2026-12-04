@@ -1,0 +1,248 @@
+import SwiftData
+import SwiftUI
+
+struct ReleaseDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var release: Release
+
+    var body: some View {
+        ZStack {
+            AmbientBackdrop(palette: release.palette)
+
+            VStack(alignment: .leading, spacing: 20) {
+                header
+
+                Divider()
+                    .overlay(.white.opacity(0.18))
+
+                metadataGrid
+
+                Spacer()
+
+                actionBar
+            }
+            .padding(24)
+            .glassPlate(cornerRadius: 24)
+            .padding(16)
+        }
+        .frame(width: 500, height: 430)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 18) {
+            artwork
+                .frame(width: 124, height: 124)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Label(release.type.displayName, systemImage: release.type.symbolName)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(.white.opacity(0.18), in: Capsule())
+
+                    statusBadge
+                }
+
+                Text(release.title)
+                    .font(.title2.weight(.bold))
+                    .lineLimit(2)
+
+                Text(release.artist?.name ?? "Unknown Artist")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                if !release.palette.hexes.isEmpty {
+                    HStack(spacing: 5) {
+                        ForEach(release.palette.hexes, id: \.self) { hex in
+                            Circle()
+                                .fill(Color(hex: hex))
+                                .frame(width: 11, height: 11)
+                                .overlay(Circle().strokeBorder(.white.opacity(0.4), lineWidth: 0.5))
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+        }
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        let status = release.status()
+        let label: String = switch status {
+        case .today: "Out Today"
+        case .upcoming: "Upcoming"
+        case .tba: "Date TBA"
+        case .released: "Released"
+        }
+
+        Text(label)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(
+                (status == .today || status == .upcoming ? Color.cyan.opacity(0.28) : Color.white.opacity(0.12)),
+                in: Capsule()
+            )
+    }
+
+    private var artwork: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: release.palette.colors,
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            if let url = release.artworkURL {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        Image(systemName: release.type.symbolName)
+                            .font(.largeTitle)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+            } else {
+                Image(systemName: release.type.symbolName)
+                    .font(.largeTitle)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
+    }
+
+    // MARK: Metadata
+
+    private var metadataGrid: some View {
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 12) {
+            GridRow {
+                fieldLabel("Release Date")
+                HStack(spacing: 8) {
+                    Text(release.releaseDateLabel)
+                        .fontWeight(.medium)
+                    Text("(\(precisionLabel))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            GridRow {
+                fieldLabel("Track Count")
+                Text(release.trackCount.map { "\($0) \($0 == 1 ? "track" : "tracks")" } ?? "Not reported")
+            }
+
+            GridRow {
+                fieldLabel("Catalog Sources")
+                HStack(spacing: 6) {
+                    sourcePill(
+                        name: "iTunes",
+                        active: release.itunesID != nil,
+                        idText: release.itunesID
+                    )
+                    sourcePill(
+                        name: "MusicBrainz",
+                        active: release.musicBrainzReleaseGroupID != nil,
+                        idText: release.musicBrainzReleaseGroupID.map { String($0.prefix(8)) + "…" }
+                    )
+                }
+            }
+
+            GridRow {
+                fieldLabel("Last Updated")
+                Text(release.lastUpdatedAt.formatted(date: .abbreviated, time: .shortened))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private var precisionLabel: String {
+        switch release.datePrecision {
+        case .day: "Exact day"
+        case .month: "Month precision"
+        case .year: "Year precision"
+        case .unknown: "Unconfirmed"
+        }
+    }
+
+    private func fieldLabel(_ title: String) -> some View {
+        Text(title)
+            .foregroundStyle(.secondary)
+            .frame(width: 115, alignment: .leading)
+    }
+
+    private func sourcePill(name: String, active: Bool, idText: String?) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: active ? "checkmark.circle.fill" : "minus.circle")
+                .foregroundStyle(active ? .green : .secondary)
+            Text(name)
+                .fontWeight(.medium)
+            if let idText {
+                Text(idText)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.white.opacity(active ? 0.16 : 0.07), in: Capsule())
+    }
+
+    // MARK: Actions
+
+    private var actionBar: some View {
+        HStack(spacing: 12) {
+            if let storeURL = release.storeURL {
+                Link(destination: storeURL) {
+                    Label(
+                        release.itunesID != nil ? "Open in Apple Music" : "Open on MusicBrainz",
+                        systemImage: "arrow.up.right.square"
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            Button {
+                release.isNew.toggle()
+            } label: {
+                Label(release.isNew ? "Mark as Seen" : "Mark as New", systemImage: "sparkles")
+            }
+            .buttonStyle(.bordered)
+
+            Spacer()
+
+            Button(role: .destructive) {
+                release.isHidden = true
+                dismiss()
+            } label: {
+                Label("Hide", systemImage: "eye.slash")
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+}
