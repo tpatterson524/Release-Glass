@@ -27,22 +27,47 @@ final class ReleaseSyncEngine {
     private(set) var isSyncing = false
     private(set) var syncingArtistIDs: Set<UUID> = []
     private(set) var lastSyncError: String?
+    /// When any sync last succeeded, shown in the sidebar.
     private(set) var lastSyncedAt: Date?
+    /// When a sync of every followed artist last finished. `BackgroundScheduler` skips the launch
+    /// sync if this is recent. Both dates are saved, so they survive a relaunch.
+    private(set) var lastFullSyncAt: Date?
 
     private let store: ReleaseStore
     private let itunes: ITunesSearchProvider
     private let contactProvider: @Sendable () -> String
+    @ObservationIgnored private let defaults: UserDefaults
+
+    private enum DefaultsKey {
+        static let lastSyncedAt = "lastSyncedAt"
+        static let lastFullSyncAt = "lastFullSyncAt"
+    }
 
     init(
         store: ReleaseStore,
         itunes: ITunesSearchProvider = ITunesSearchProvider(),
+        defaults: UserDefaults = .standard,
         contactProvider: @escaping @Sendable () -> String = {
             UserDefaults.standard.string(forKey: "musicBrainzContact") ?? ""
         }
     ) {
         self.store = store
         self.itunes = itunes
+        self.defaults = defaults
         self.contactProvider = contactProvider
+        self.lastSyncedAt = defaults.object(forKey: DefaultsKey.lastSyncedAt) as? Date
+        self.lastFullSyncAt = defaults.object(forKey: DefaultsKey.lastFullSyncAt) as? Date
+    }
+
+    /// Records a successful sync of one artist, or (`full`) of the whole library, and saves it.
+    private func recordSync(full: Bool) {
+        let now = Date.now
+        lastSyncedAt = now
+        defaults.set(now, forKey: DefaultsKey.lastSyncedAt)
+        if full {
+            lastFullSyncAt = now
+            defaults.set(now, forKey: DefaultsKey.lastFullSyncAt)
+        }
     }
 
     private func makeMusicBrainz() -> MusicBrainzProvider? {
@@ -133,7 +158,7 @@ final class ReleaseSyncEngine {
 
         let summary = try await store.apply(combined, toArtist: ref.id, isInitialSync: isInitialSync)
         lastSyncError = nil
-        lastSyncedAt = .now
+        recordSync(full: false)
         return summary
     }
 
@@ -147,15 +172,21 @@ final class ReleaseSyncEngine {
         var total = SyncSummary()
         do {
             let artists = try await store.followedArtists()
+            var anySucceeded = false
             for artist in artists {
                 if let summary = try? await sync(artist: artist, isInitialSync: false) {
+                    anySucceeded = true
                     total.inserted += summary.inserted
                     total.updated += summary.updated
                     total.datesChanged += summary.datesChanged
                     total.insertedIDs += summary.insertedIDs
                 }
             }
-            lastSyncedAt = .now
+            // Count it as a full sync unless every artist failed (offline, say), so the next
+            // launch tries again instead of waiting for the next scheduled sync.
+            if anySucceeded || artists.isEmpty {
+                recordSync(full: true)
+            }
         } catch {
             lastSyncError = error.localizedDescription
         }
