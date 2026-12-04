@@ -28,6 +28,7 @@ final class AppEnvironment {
     let syncEngine: ReleaseSyncEngine
     let notifications: NotificationScheduler
     let backgroundScheduler: BackgroundScheduler
+    let updater: AppUpdater
 
     init(container: ModelContainer) {
         self.container = container
@@ -43,5 +44,6 @@ final class AppEnvironment {
         self.syncEngine = syncEngine
         self.notifications = notifications
         self.backgroundScheduler = backgroundScheduler
+        self.updater = AppUpdater()
     }
 }
