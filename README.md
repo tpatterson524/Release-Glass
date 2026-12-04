@@ -29,7 +29,7 @@ Each part of the GitHub description maps to a specific piece of the app:
 
 | Description | What it means in the code |
 |---|---|
-| **Native macOS** | A pure SwiftUI app for macOS 26+, using AppKit only for image decoding. Sandboxed, outgoing network only, with a hidden title bar and standard menu commands (`⌘N` to follow an artist, `⌘,` for Settings). |
+| **Native macOS** | A pure SwiftUI app for macOS 26+, using AppKit only for image decoding and for starting hidden at login. Sandboxed, outgoing network only, with a hidden title bar and standard menu commands (`⌘N` to follow an artist, `⌘,` for Settings). |
 | **Discography *and* upcoming-release tracker** | It merges each followed artist's back catalogue with announced dates into one timeline, with **Upcoming**, **New**, **All Releases**, and **Artists** views. |
 | **SwiftUI** | Every screen: the sidebar, the release grid, the artist search sheet, the release detail sheet, and Settings. |
 | **SwiftData** | A local `@Model` store for `Artist` and `Release`, written by a background `@ModelActor` so syncing never blocks the UI. |
@@ -77,7 +77,10 @@ The palette is **saved on the release** (`Release.paletteCSV`), so each cover is
 - After every sync it rebuilds the schedule: it adds alerts for new dates, moves alerts whose dates changed, and removes alerts for releases that were hidden or unfollowed.
 
 ### 🔄 Background sync
-- The app syncs when it launches, and then **every 4 hours while it is running**.
+- The app syncs when it launches (unless it synced in the last hour), and then **about every 4 hours while it is running**. Closing the window doesn't stop it; quitting does.
+- macOS picks an efficient moment for each sync, so it waits rather than run on a low battery.
+- **Open at login** (Settings ▸ Background) keeps the checks going after a restart. The app opens hidden, and its menu bar or Dock icon brings it back.
+- A **menu bar icon** shows when the library last synced and has **Sync Now**, **Open Release Glass**, Settings, Check for Updates, and Quit. Turn it off in Settings.
 - **Sync Now** in the sidebar syncs everything, and each artist row has its own refresh button.
 - If one catalog fails, the sync still uses results from the other.
 
@@ -126,7 +129,7 @@ flowchart LR
     end
 
     subgraph Services
-        BS[BackgroundScheduler<br/>every 4 h] --> SE[ReleaseSyncEngine]
+        BS[BackgroundScheduler<br/>launch + every ~4 h] --> SE[ReleaseSyncEngine]
         BS --> NS[NotificationScheduler<br/>9 AM release-day alerts]
         SE --> IT[ITunesSearchProvider]
         SE --> MB[MusicBrainzProvider]
@@ -157,7 +160,8 @@ MyApp/
 │   ├── App/
 │   │   ├── ReleaseGlassApp.swift        # @main, window, menu commands, Settings scene
 │   │   ├── AppEnvironment.swift         # Builds and wires the store, sync engine, schedulers, and updater
-│   │   └── AppUpdater.swift             # Sparkle: daily update checks, Check for Updates…
+│   │   ├── AppUpdater.swift             # Sparkle: daily update checks, Check for Updates…
+│   │   └── LoginItem.swift              # Open at login (SMAppService); starts hidden when it does
 │   ├── Core/
 │   │   ├── Models/                      # Artist, Release (+ DatePrecision, ReleaseStatus), ReleaseType
 │   │   └── Persistence/                 # Local SwiftData container, ReleaseStore (@ModelActor, merge logic)
@@ -167,8 +171,9 @@ MyApp/
 │   │   └── GlassPreview.swift           # Xcode preview of the design using sample data
 │   ├── Features/
 │   │   ├── ArtistSearch/                # Search and follow sheet
+│   │   ├── MenuBar/                     # Menu bar icon's menu: last sync, Sync Now, Open, Quit
 │   │   ├── ReleaseDetail/               # Release detail sheet
-│   │   ├── Settings/                    # Catalog status, MusicBrainz contact, connection test
+│   │   ├── Settings/                    # Open at login, menu bar icon, catalogs, MusicBrainz contact
 │   │   ├── Sidebar/                     # Navigation, counts, Sync Now
 │   │   └── Timeline/                    # Main grid, release cards, followed-artists list
 │   └── Services/
