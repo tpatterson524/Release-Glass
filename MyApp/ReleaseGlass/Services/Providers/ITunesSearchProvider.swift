@@ -26,6 +26,8 @@ import Foundation
 /// across all callers at 3.1-second intervals (~19 calls/min) and backs off cleanly on 403/429.
 struct ITunesSearchProvider: ReleaseProvider {
     static let sharedThrottle = RequestThrottle(interval: .milliseconds(3100))
+    /// Retries after a 403 or 429 before giving up with `ProviderError.rateLimited`.
+    static let maxRetries = 3
 
     let id = ProviderID.itunes
 
@@ -140,14 +142,16 @@ struct ITunesSearchProvider: ReleaseProvider {
                 } catch {
                     throw ProviderError.decoding(String(describing: error))
                 }
-            case 403, 429 where attempt <= 3:
+            case 403, 429:
                 // Apple sometimes returns 403 or 429 when the ~20 req/min window is exceeded.
+                // Both get the same limited number of retries. (A `where` clause here would
+                // only apply to the last pattern, which once let a persistent 403 retry forever.)
                 let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+                guard attempt <= Self.maxRetries else {
+                    throw ProviderError.rateLimited(retryAfter: retryAfter)
+                }
                 let wait = retryAfter ?? Double(10 * attempt)
                 try await Task.sleep(for: .seconds(min(max(wait, 2), 60)))
-            case 403, 429:
-                let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
-                throw ProviderError.rateLimited(retryAfter: retryAfter)
             default:
                 throw ProviderError.http(status: http.statusCode, message: nil)
             }
