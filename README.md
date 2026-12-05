@@ -98,8 +98,14 @@ Release Glass uses **two free, public catalogs**. Neither needs an account, OAut
 | Artwork | Apple's `100x100bb` thumbnail URL rewritten to `1000x1000bb` | Cover Art Archive (`front-500`) as a fallback |
 | Rate limiting | About 20 requests/min per IP. Requests are spaced **3.1 s** apart, and 403/429 responses are retried with backoff. | About 1 request/sec. Requests are spaced **1.1 s** apart, and 503 responses are retried with backoff. |
 
-The same album often comes back from both catalogs. `ReleaseStore` merges the two copies using a
-**normalized key** (artist + title with case, accents, punctuation, and Apple's `" - Single"` / `" - EP"` suffixes removed) and these rules:
+The same album often comes back from both catalogs. `ReleaseStore` decides which releases are the same one like this:
+
+1. **Same catalog ID:** a release a catalog sent before always matches its earlier copy.
+2. **Same title:** otherwise it matches a release with the same **normalized key** (artist + title with case, accents, punctuation, and Apple's `" - Single"` / `" - EP"` suffixes removed), but only if
+   - that release has no ID from the same catalog yet. A different ID means the catalog lists them separately, like a **single and the album named after it**.
+   - both are the same kind: a single or EP only matches a single or EP, and anything else only matches anything else.
+
+When two copies match, these rules decide what's kept:
 
 | Field | Which value wins |
 |---|---|

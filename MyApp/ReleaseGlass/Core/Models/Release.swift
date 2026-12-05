@@ -67,7 +67,8 @@ final class Release {
     // Source identities, used to merge the same release arriving from different providers.
     var itunesID: String?
     var musicBrainzReleaseGroupID: String?
-    /// Normalised "artist|title" key. Stored (not computed) so it can be used in predicates.
+    /// Normalised "artist|title" key, for matching the same release from different catalogs.
+    /// A single and an album can share it, so `ReleaseStore` also checks IDs and kind before merging.
     var dedupeKey: String = ""
 
     // User and sync state
@@ -137,6 +138,21 @@ final class Release {
     }
 
     // MARK: Deduplication
+
+    /// This release's ID in `source`'s catalog, if that catalog has supplied it.
+    func sourceID(for source: ProviderID) -> String? {
+        switch source {
+        case .itunes: itunesID
+        case .musicBrainz: musicBrainzReleaseGroupID
+        }
+    }
+
+    /// Whether the two types could be the same release: both short (single, EP), both full-length,
+    /// or either unknown. See `ReleaseType.isShortForm`.
+    static func kindsMatch(_ a: ReleaseType, _ b: ReleaseType) -> Bool {
+        guard let a = a.isShortForm, let b = b.isShortForm else { return true }
+        return a == b
+    }
 
     /// Folds case, diacritics, punctuation and Apple-style " - Single" / " - EP" title suffixes,
     /// so the same release from two providers produces the same key.

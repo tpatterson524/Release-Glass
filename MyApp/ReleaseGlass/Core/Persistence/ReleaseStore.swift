@@ -104,6 +104,9 @@ actor ReleaseStore {
 
     /// Merges provider results into the library. Safe to call repeatedly and with results from several providers.
     ///
+    /// Each incoming release is matched to one of the artist's releases by `match(_:artistName:in:)`,
+    /// or added as a new one.
+    ///
     /// Merge rules: the more precise date wins; iTunes exact dates beat other exact dates; MusicBrainz
     /// types beat iTunes inferred types; iTunes 1000x1000 artwork beats Cover Art Archive fallbacks.
     /// - Parameter isInitialSync: Marks already-released items as seen so a new follow doesn't
@@ -111,12 +114,11 @@ actor ReleaseStore {
     func apply(_ incoming: [ProviderRelease], toArtist artistID: UUID, isInitialSync: Bool = false) throws -> SyncSummary {
         let artist = try requireArtist(artistID)
         var summary = SyncSummary()
-        var insertedThisPass: [String: Release] = [:]
+        // The artist's releases, loaded once; releases added during this pass join the list as they're made.
+        var releases = artist.releases ?? []
 
         for dto in incoming {
-            let key = Release.makeDedupeKey(artistName: artist.name, title: dto.title)
-
-            if let release = try insertedThisPass[key] ?? existingRelease(withKey: key) {
+            if let release = Self.match(dto, artistName: artist.name, in: releases) {
                 let outcome = merge(dto, into: release)
                 if outcome.changed { summary.updated += 1 }
                 if outcome.dateChanged { summary.datesChanged.append(release.id) }
@@ -141,7 +143,7 @@ actor ReleaseStore {
 
             modelContext.insert(release)
             release.artist = artist // wire the relationship only after insertion
-            insertedThisPass[key] = release
+            releases.append(release)
 
             summary.inserted += 1
             summary.insertedIDs.append(release.id)
@@ -151,6 +153,25 @@ actor ReleaseStore {
         artist.lastSyncedAt = .now
         try modelContext.save()
         return summary
+    }
+
+    /// Which of an artist's releases `dto` is, or nil if it's a new one.
+    ///
+    /// 1. The release with the same ID from the same catalog: what that catalog sent before.
+    /// 2. Otherwise one with the same normalised title (`Release.dedupeKey`), as long as
+    ///    - it has no ID from this catalog yet. One with a different ID is a different release that
+    ///      the catalog lists separately, such as a single and the album named after it.
+    ///    - it's the same kind: a single or EP only matches a single or EP (`Release.kindsMatch`).
+    static func match(_ dto: ProviderRelease, artistName: String, in releases: [Release]) -> Release? {
+        if let sameID = releases.first(where: { $0.sourceID(for: dto.source) == dto.sourceID }) {
+            return sameID
+        }
+        let key = Release.makeDedupeKey(artistName: artistName, title: dto.title)
+        return releases.first { release in
+            release.dedupeKey == key
+                && release.sourceID(for: dto.source) == nil
+                && Release.kindsMatch(release.type, dto.type)
+        }
     }
 
     // MARK: Private
@@ -173,12 +194,6 @@ actor ReleaseStore {
         descriptor.fetchLimit = 1
         guard let artist = try modelContext.fetch(descriptor).first else { throw StoreError.artistNotFound }
         return artist
-    }
-
-    private func existingRelease(withKey key: String) throws -> Release? {
-        var descriptor = FetchDescriptor<Release>(predicate: #Predicate { $0.dedupeKey == key })
-        descriptor.fetchLimit = 1
-        return try modelContext.fetch(descriptor).first
     }
 
     private func merge(_ dto: ProviderRelease, into release: Release) -> (changed: Bool, dateChanged: Bool) {

@@ -54,6 +54,18 @@ enum ReleaseType: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether this is a single or EP (true), a full-length release (false), or unknown (nil, for `.other`).
+    ///
+    /// Matching releases across catalogs uses this coarse kind rather than the exact type: iTunes and
+    /// MusicBrainz often disagree on album versus live or compilation, but rarely on single versus album.
+    var isShortForm: Bool? {
+        switch self {
+        case .single, .ep: true
+        case .other: nil
+        case .album, .compilation, .live, .soundtrack, .remix, .mixtape: false
+        }
+    }
+
     /// Lower values sort first when grouping a day's releases.
     var sortPriority: Int {
         switch self {
