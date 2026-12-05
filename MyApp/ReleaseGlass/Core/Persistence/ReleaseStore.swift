@@ -116,7 +116,11 @@ actor ReleaseStore {
         var summary = SyncSummary()
         // The artist's releases, loaded once; releases added during this pass join the list as they're made.
         var releases = artist.releases ?? []
-        summary.updated += Self.unlinkMismatchedCatalogs(in: releases, incoming: incoming)
+
+        for repaired in Self.unlinkMismatchedCatalogs(in: releases, incoming: incoming) {
+            summary.updated += 1
+            summary.datesChanged.append(repaired.id)
+        }
 
         for dto in incoming {
             if let release = Self.match(dto, artistName: artist.name, in: releases) {
@@ -152,6 +156,15 @@ actor ReleaseStore {
             if release.releaseDate != nil { summary.datesChanged.append(release.id) }
         }
 
+        for (kept, removed) in Self.combinableHalves(in: releases) {
+            if Self.combine(removed, into: kept) { summary.datesChanged.append(kept.id) }
+            summary.updated += 1
+            summary.inserted -= summary.insertedIDs.contains(removed.id) ? 1 : 0
+            summary.insertedIDs.removeAll { $0 == removed.id }
+            summary.datesChanged.removeAll { $0 == removed.id }
+            modelContext.delete(removed)
+        }
+
         artist.lastSyncedAt = .now
         try modelContext.save()
         return summary
@@ -160,54 +173,117 @@ actor ReleaseStore {
     /// Which of an artist's releases `dto` is, or nil if it's a new one.
     ///
     /// 1. The release with the same ID from the same catalog: what that catalog sent before.
-    /// 2. Otherwise one with the same normalised title (`Release.dedupeKey`), as long as
-    ///    - it has no ID from this catalog yet. One with a different ID is a different release that
-    ///      the catalog lists separately, such as a single and the album named after it.
-    ///    - it's the same kind: a single or EP only matches a single or EP (`Release.kindsMatch`).
-    ///      One whose kind is known to be the same beats one whose kind is unknown.
+    /// 2. Otherwise one with the same normalised title (`Release.dedupeKey`) and the same kind: a single
+    ///    or EP only matches a single or EP, and an album only matches an album (`Release.kindsMatch`).
+    ///    That's what keeps a single apart from the album named after it, while versions a catalog lists
+    ///    separately under one title (an album's explicit and clean editions) still merge. Among several,
+    ///    one known to be the same kind beats one whose kind is unknown, and one without an ID from this
+    ///    catalog yet beats one that has one.
     static func match(_ dto: ProviderRelease, artistName: String, in releases: [Release]) -> Release? {
         if let sameID = releases.first(where: { $0.sourceID(for: dto.source) == dto.sourceID }) {
             return sameID
         }
         let key = Release.makeDedupeKey(artistName: artistName, title: dto.title)
-        let candidates = releases.filter { release in
-            release.dedupeKey == key
-                && release.sourceID(for: dto.source) == nil
-                && Release.kindsMatch(release.kind, dto.kind)
+        let candidates = releases.filter {
+            $0.dedupeKey == key && Release.kindsMatch($0.kind, dto.kind)
         }
-        if let kind = dto.kind, let sameKind = candidates.first(where: { $0.kind == kind }) {
-            return sameKind
+        return candidates.min { a, b in
+            rank(a, for: dto) < rank(b, for: dto)
         }
-        return candidates.first
+    }
+
+    /// Lower is a better candidate for `dto`. See `match(_:artistName:in:)`.
+    private static func rank(_ release: Release, for dto: ProviderRelease) -> Int {
+        let sameKind = dto.kind != nil && release.kind == dto.kind
+        let free = release.sourceID(for: dto.source) == nil
+        return (sameKind ? 0 : 2) + (free ? 0 : 1)
     }
 
     /// Repairs releases that link one catalog's single or EP to the other catalog's album of the same
-    /// name. Versions that matched on title alone could do this. When this sync has both linked copies
-    /// and they're of opposite kinds, the MusicBrainz link is dropped, so that copy is matched again like
-    /// any other. The release keeps its iTunes link and everything you did with it (hidden, seen,
-    /// notified), and the iTunes copy then corrects its type and date. Returns how many it repaired.
-    static func unlinkMismatchedCatalogs(in releases: [Release], incoming: [ProviderRelease]) -> Int {
-        var itunesKind: [String: Bool] = [:]
+    /// name, which versions that matched on title alone could do. When this sync has both linked copies
+    /// and they're of opposite kinds, the release drops its MusicBrainz link and takes everything the
+    /// catalogs supply (type, date, artwork, links) from its iTunes copy alone. It keeps your hidden,
+    /// seen and notified state. The MusicBrainz copy is then matched again like any other.
+    /// Returns the repaired releases, whose dates may have changed.
+    static func unlinkMismatchedCatalogs(in releases: [Release], incoming: [ProviderRelease]) -> [Release] {
+        var fromITunes: [String: ProviderRelease] = [:]
         var musicBrainzKind: [String: Bool] = [:]
         for dto in incoming {
-            guard let kind = dto.kind else { continue }
             switch dto.source {
-            case .itunes: itunesKind[dto.sourceID] = kind
-            case .musicBrainz: musicBrainzKind[dto.sourceID] = kind
+            case .itunes: fromITunes[dto.sourceID] = dto
+            case .musicBrainz: musicBrainzKind[dto.sourceID] = dto.kind
             }
         }
-        var repaired = 0
+        var repaired: [Release] = []
         for release in releases {
             guard let itunesID = release.itunesID, let mbID = release.musicBrainzReleaseGroupID,
-                  let fromITunes = itunesKind[itunesID], let fromMusicBrainz = musicBrainzKind[mbID],
-                  fromITunes != fromMusicBrainz
+                  let itunes = fromITunes[itunesID], let itunesKind = itunes.kind,
+                  let mbKind = musicBrainzKind[mbID], itunesKind != mbKind
             else { continue }
             release.musicBrainzReleaseGroupID = nil
-            release.isShortForm = fromITunes
+            release.type = itunes.type
+            release.isShortForm = itunes.kind
+            release.releaseDate = itunes.releaseDate
+            release.datePrecision = itunes.releaseDate == nil ? .unknown : itunes.datePrecision
+            if release.artworkURL != itunes.artworkURL {
+                release.artworkURL = itunes.artworkURL
+                release.paletteCSV = ""
+            }
+            release.trackCount = itunes.trackCount
+            release.storeURL = itunes.storeURL
             release.lastUpdatedAt = .now
-            repaired += 1
+            repaired.append(release)
         }
         return repaired
+    }
+
+    /// Pairs of releases that are two halves of one: same title, kinds that match, one with only an
+    /// iTunes ID and the other with only a MusicBrainz ID. Matching never makes these, but a repair
+    /// can leave them, when an earlier sync had only one catalog and gave the other half its own
+    /// release. Returns (kept, removed) pairs; the iTunes half is kept.
+    static func combinableHalves(in releases: [Release]) -> [(kept: Release, removed: Release)] {
+        var pairs: [(kept: Release, removed: Release)] = []
+        var used: Set<PersistentIdentifier> = []
+        let itunesOnly = releases.filter { $0.itunesID != nil && $0.musicBrainzReleaseGroupID == nil }
+        let musicBrainzOnly = releases.filter { $0.itunesID == nil && $0.musicBrainzReleaseGroupID != nil }
+        for kept in itunesOnly {
+            guard let removed = musicBrainzOnly.first(where: {
+                !used.contains($0.persistentModelID)
+                    && $0.dedupeKey == kept.dedupeKey
+                    && Release.kindsMatch($0.kind, kept.kind)
+            }) else { continue }
+            used.insert(removed.persistentModelID)
+            pairs.append((kept, removed))
+        }
+        return pairs
+    }
+
+    /// Moves `removed`'s MusicBrainz half into `kept`, using the same rules as `merge`, and keeps your
+    /// state from both: hidden or seen in either stays hidden or seen. Returns whether the date changed.
+    static func combine(_ removed: Release, into kept: Release) -> Bool {
+        kept.musicBrainzReleaseGroupID = removed.musicBrainzReleaseGroupID
+        if removed.type != .other { kept.type = removed.type }
+        if let kind = removed.isShortForm { kept.isShortForm = kind }
+        var dateChanged = false
+        if let date = removed.releaseDate, removed.datePrecision.rank > kept.datePrecision.rank {
+            kept.releaseDate = date
+            kept.datePrecision = removed.datePrecision
+            dateChanged = true
+        }
+        if kept.artworkURL == nil, let url = removed.artworkURL {
+            kept.artworkURL = url
+            kept.paletteCSV = ""
+        }
+        if kept.trackCount == nil { kept.trackCount = removed.trackCount }
+        if kept.storeURL == nil { kept.storeURL = removed.storeURL }
+        kept.isHidden = kept.isHidden || removed.isHidden
+        kept.isNew = kept.isNew && removed.isNew
+        kept.firstSeenAt = min(kept.firstSeenAt, removed.firstSeenAt)
+        if let notified = removed.notifiedAt, kept.notifiedAt.map({ $0 < notified }) ?? true {
+            kept.notifiedAt = notified
+        }
+        kept.lastUpdatedAt = .now
+        return dateChanged
     }
 
     // MARK: Private
@@ -252,9 +328,10 @@ actor ReleaseStore {
             changed = true
         }
 
-        // Kind (single/EP or full-length): fill it in; MusicBrainz is authoritative, as for type.
+        // Kind (single/EP or full-length): as for type, MusicBrainz is authoritative, and iTunes's
+        // (which follows its track count) is used until MusicBrainz has weighed in.
         if let kind = dto.isShortForm, release.isShortForm != kind,
-           release.isShortForm == nil || dto.source == .musicBrainz {
+           release.isShortForm == nil || dto.source == .musicBrainz || release.musicBrainzReleaseGroupID == nil {
             release.isShortForm = kind
             changed = true
         }

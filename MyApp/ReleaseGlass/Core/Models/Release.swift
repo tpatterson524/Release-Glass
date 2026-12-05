@@ -26,7 +26,7 @@ enum DatePrecision: String, Codable, CaseIterable, Sendable {
     case unknown, year, month, day
 
     /// Higher is more exact. Used when merging dates from different providers.
-    var rank: Int {
+    nonisolated var rank: Int {
         switch self {
         case .unknown: 0
         case .year: 1

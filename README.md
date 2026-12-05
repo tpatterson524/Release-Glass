@@ -101,11 +101,9 @@ Release Glass uses **two free, public catalogs**. Neither needs an account, OAut
 The same album often comes back from both catalogs. `ReleaseStore` decides which releases are the same one like this:
 
 1. **Same catalog ID:** a release a catalog sent before always matches its earlier copy.
-2. **Same title:** otherwise it matches a release with the same **normalized key** (artist + title with case, accents, punctuation, and Apple's `" - Single"` / `" - EP"` suffixes removed), but only if
-   - that release has no ID from the same catalog yet. A different ID means the catalog lists them separately, like a **single and the album named after it**.
-   - both are the same kind: a single or EP only matches a single or EP, and an album only matches an album. The kind comes from each catalog's main classification, so a remix single or a live EP still counts as a single or EP.
+2. **Same title and kind:** otherwise it matches a release with the same **normalized key** (artist + title with case, accents, punctuation, and Apple's `" - Single"` / `" - EP"` suffixes removed) **and the same kind**: a single or EP only matches a single or EP, and an album only matches an album. This keeps a **single and the album named after it** apart, while an album's explicit and clean editions still merge. The kind comes from each catalog's main classification, so a remix single or a live EP still counts as a single or EP.
 
-A release linked to one catalog's single and the other catalog's album (earlier versions could do this) is repaired on the next sync: it keeps its iTunes copy, and the MusicBrainz copy is matched again.
+A release linked to one catalog's single and the other catalog's album (earlier versions could do this) is repaired on the next sync. It keeps its iTunes copy and takes its details from it, and the MusicBrainz copy is matched again. If that leaves the same release split in two, one half from each catalog, the halves are put back together, keeping hidden and seen state from both.
 
 When two copies match, these rules decide what's kept:
 
