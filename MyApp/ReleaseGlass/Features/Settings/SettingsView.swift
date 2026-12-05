@@ -17,9 +17,10 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 //
 
+import AppKit
 import SwiftUI
 
-/// Provider status and MusicBrainz contact configuration. Open with ⌘, once the app is running.
+/// Background syncing, provider status, and MusicBrainz contact configuration. Open with ⌘, once the app is running.
 struct SettingsView: View {
     private enum Status: Equatable {
         case idle
@@ -29,10 +30,35 @@ struct SettingsView: View {
     }
 
     @AppStorage("musicBrainzContact") private var musicBrainzContact = ""
+    @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
     @State private var status: Status = .idle
+    @State private var opensAtLogin = LoginItem.isRegistered
+    @State private var loginItemNeedsApproval = LoginItem.needsApproval
+    @State private var loginItemError: String?
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
+                if loginItemNeedsApproval {
+                    HStack {
+                        Text("Waiting for your approval in Login Items.")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items") { LoginItem.openSystemSettings() }
+                    }
+                }
+                if let loginItemError {
+                    Label(loginItemError, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                }
+                Toggle("Show in menu bar", isOn: $showMenuBarIcon)
+            } header: {
+                Text("Background")
+            } footer: {
+                Text("Release Glass checks for new releases about every 4 hours while it's running, even with its window closed. Quitting stops the checks. Open it at login to keep checking after a restart: it starts hidden, and its menu bar or Dock icon brings it back.")
+            }
+
             Section {
                 LabeledContent("Catalog Source") {
                     Label("Apple iTunes Search API", systemImage: "checkmark.circle.fill")
@@ -63,6 +89,27 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 500)
+        .onAppear(perform: refreshLoginItem)
+        // Login Items can be changed in System Settings while this window stays open; check again on return.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshLoginItem()
+        }
+    }
+
+    private func setOpensAtLogin(_ enabled: Bool) {
+        loginItemError = nil
+        do {
+            try LoginItem.setEnabled(enabled)
+        } catch {
+            loginItemError = error.localizedDescription
+        }
+        refreshLoginItem()
+    }
+
+    /// Re-reads the login item's state from macOS.
+    private func refreshLoginItem() {
+        opensAtLogin = LoginItem.isRegistered
+        loginItemNeedsApproval = LoginItem.needsApproval
     }
 
     @ViewBuilder
