@@ -26,7 +26,7 @@ enum DatePrecision: String, Codable, CaseIterable, Sendable {
     case unknown, year, month, day
 
     /// Higher is more exact. Used when merging dates from different providers.
-    var rank: Int {
+    nonisolated var rank: Int {
         switch self {
         case .unknown: 0
         case .year: 1
@@ -53,6 +53,9 @@ final class Release {
     var id: UUID = UUID()
     var title: String = ""
     var typeRaw: String = ReleaseType.album.rawValue
+    /// Single or EP (true) or full-length (false), as the catalogs classify it (see
+    /// `ProviderRelease.isShortForm`). Nil for releases saved before this was recorded.
+    var isShortForm: Bool?
 
     var releaseDate: Date?
     var datePrecisionRaw: String = DatePrecision.unknown.rawValue
@@ -67,7 +70,8 @@ final class Release {
     // Source identities, used to merge the same release arriving from different providers.
     var itunesID: String?
     var musicBrainzReleaseGroupID: String?
-    /// Normalised "artist|title" key. Stored (not computed) so it can be used in predicates.
+    /// Normalised "artist|title" key, for matching the same release from different catalogs.
+    /// A single and an album can share it, so `ReleaseStore` also checks IDs and kind before merging.
     var dedupeKey: String = ""
 
     // User and sync state
@@ -137,6 +141,24 @@ final class Release {
     }
 
     // MARK: Deduplication
+
+    /// This release's ID in `source`'s catalog, if that catalog has supplied it.
+    func sourceID(for source: ProviderID) -> String? {
+        switch source {
+        case .itunes: itunesID
+        case .musicBrainz: musicBrainzReleaseGroupID
+        }
+    }
+
+    /// Single or EP (true), full-length (false), or unknown (nil): what the catalogs said, or else what
+    /// the type says.
+    nonisolated var kind: Bool? { isShortForm ?? type.isShortForm }
+
+    /// Whether two kinds could be the same release: equal, or either unknown.
+    nonisolated static func kindsMatch(_ a: Bool?, _ b: Bool?) -> Bool {
+        guard let a, let b else { return true }
+        return a == b
+    }
 
     /// Folds case, diacritics, punctuation and Apple-style " - Single" / " - EP" title suffixes,
     /// so the same release from two providers produces the same key.

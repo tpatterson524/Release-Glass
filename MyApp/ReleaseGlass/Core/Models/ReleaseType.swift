@@ -54,6 +54,29 @@ enum ReleaseType: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether this type alone says the release is a single or EP (true) or a full-length album (false).
+    ///
+    /// Live, remix, compilation, soundtrack and mixtape come from MusicBrainz's secondary types, which
+    /// say nothing about length (a live EP, a remix single), so they give nil, as does `.other`.
+    /// Matching prefers the catalogs' own classification (`ProviderRelease.isShortForm`) and falls back
+    /// to this.
+    nonisolated var isShortForm: Bool? {
+        switch self {
+        case .single, .ep: true
+        case .album: false
+        case .compilation, .live, .soundtrack, .remix, .mixtape, .other: nil
+        }
+    }
+
+    /// Single or EP (true) or album (false) from a MusicBrainz primary type, whatever its secondary types.
+    nonisolated static func isShortForm(musicBrainzPrimary primary: String?) -> Bool? {
+        switch primary?.lowercased() {
+        case "single", "ep": true
+        case "album": false
+        default: nil
+        }
+    }
+
     /// Lower values sort first when grouping a day's releases.
     var sortPriority: Int {
         switch self {
