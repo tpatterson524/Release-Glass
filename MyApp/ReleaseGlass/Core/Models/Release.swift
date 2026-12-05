@@ -53,6 +53,9 @@ final class Release {
     var id: UUID = UUID()
     var title: String = ""
     var typeRaw: String = ReleaseType.album.rawValue
+    /// Single or EP (true) or full-length (false), as the catalogs classify it (see
+    /// `ProviderRelease.isShortForm`). Nil for releases saved before this was recorded.
+    var isShortForm: Bool?
 
     var releaseDate: Date?
     var datePrecisionRaw: String = DatePrecision.unknown.rawValue
@@ -147,10 +150,13 @@ final class Release {
         }
     }
 
-    /// Whether the two types could be the same release: both short (single, EP), both full-length,
-    /// or either unknown. See `ReleaseType.isShortForm`.
-    static func kindsMatch(_ a: ReleaseType, _ b: ReleaseType) -> Bool {
-        guard let a = a.isShortForm, let b = b.isShortForm else { return true }
+    /// Single or EP (true), full-length (false), or unknown (nil): what the catalogs said, or else what
+    /// the type says.
+    nonisolated var kind: Bool? { isShortForm ?? type.isShortForm }
+
+    /// Whether two kinds could be the same release: equal, or either unknown.
+    nonisolated static func kindsMatch(_ a: Bool?, _ b: Bool?) -> Bool {
+        guard let a, let b else { return true }
         return a == b
     }
 

@@ -176,6 +176,7 @@ struct MusicBrainzProvider: ReleaseProvider {
             sourceID: group.id,
             title: group.title,
             type: ReleaseType(musicBrainzPrimary: group.primaryType, secondary: group.secondaryTypes ?? []),
+            isShortForm: ReleaseType.isShortForm(musicBrainzPrimary: group.primaryType),
             releaseDate: parsed?.date,
             datePrecision: parsed?.precision ?? .unknown,
             // Cover Art Archive redirects to the front cover. It 404s when no art exists,

@@ -111,6 +111,7 @@ struct ITunesSearchProvider: ReleaseProvider {
                     collectionType: item.collectionType,
                     trackCount: item.trackCount
                 ),
+                isShortForm: Self.isShortForm(rawTitle: title, trackCount: item.trackCount),
                 releaseDate: parsed?.date,
                 datePrecision: parsed?.precision ?? .unknown,
                 artworkURL: Self.highResArtworkURL(from: item.artworkUrl100),
@@ -182,7 +183,7 @@ struct ITunesSearchProvider: ReleaseProvider {
         if lower.hasSuffix(" - single") {
             return .single
         }
-        if lower.hasSuffix(" - ep") || lower.hasSuffix(" ep") || lower.contains("(ep)") || lower.contains("[ep]") {
+        if isEPTitle(lower) {
             return .ep
         }
         if lower.contains("(live)") || lower.contains("[live]") || lower.hasSuffix(" - live") {
@@ -198,6 +199,19 @@ struct ITunesSearchProvider: ReleaseProvider {
             return .single
         }
         return .album
+    }
+
+    /// Single or EP versus full-length, whatever else the title says ("Live", "Soundtrack"): Apple
+    /// suffixes singles and EPs, and anything of three tracks or fewer counts as a single.
+    private static func isShortForm(rawTitle: String, trackCount: Int?) -> Bool {
+        let lower = rawTitle.lowercased()
+        if lower.hasSuffix(" - single") || isEPTitle(lower) { return true }
+        if let count = trackCount, count <= 3 { return true }
+        return false
+    }
+
+    private static func isEPTitle(_ lower: String) -> Bool {
+        lower.hasSuffix(" - ep") || lower.hasSuffix(" ep") || lower.contains("(ep)") || lower.contains("[ep]")
     }
 }
 

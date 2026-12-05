@@ -43,6 +43,9 @@ struct ProviderRelease: Sendable, Hashable, Identifiable {
     let sourceID: String
     let title: String
     let type: ReleaseType
+    /// Single or EP (true) or full-length (false), from the catalog's primary classification, which
+    /// `type` can hide (MusicBrainz shows a remix single as `.remix`). Nil when the catalog doesn't say.
+    let isShortForm: Bool?
     let releaseDate: Date?
     let datePrecision: DatePrecision
     let artworkURL: URL?
@@ -50,6 +53,10 @@ struct ProviderRelease: Sendable, Hashable, Identifiable {
     let storeURL: URL?
 
     var id: String { "\(source.rawValue):\(sourceID)" }
+
+    /// Single or EP (true), full-length (false), or unknown (nil): what the catalog said, or else
+    /// what the type says.
+    nonisolated var kind: Bool? { isShortForm ?? type.isShortForm }
 }
 
 protocol ReleaseProvider: Sendable {
