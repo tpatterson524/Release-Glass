@@ -109,33 +109,34 @@ struct ReleaseCardView: View {
     }
 
     private var artwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: release.palette.colors,
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+        // Keep the 1:1 rounded square as the layout base so non-square covers (e.g. 16:9 live singles)
+        // center-crop cleanly inside the overlay instead of expanding the ZStack and breaking the grid.
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: release.palette.colors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
-
-            if let url = release.artworkURL {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    default:
-                        placeholderSymbol
+            )
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let url = release.artworkURL {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        default:
+                            placeholderSymbol
+                        }
                     }
+                } else {
+                    placeholderSymbol
                 }
-            } else {
-                placeholderSymbol
             }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var placeholderSymbol: some View {

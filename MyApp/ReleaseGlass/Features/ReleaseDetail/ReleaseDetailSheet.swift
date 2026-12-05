@@ -122,36 +122,38 @@ struct ReleaseDetailSheet: View {
     }
 
     private var artwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: release.palette.colors,
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+        // Lock the base shape to 1:1 and center-crop inside the overlay so non-square covers
+        // clip cleanly to the 124x124 frame instead of spilling over adjacent header text.
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: release.palette.colors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
-
-            if let url = release.artworkURL {
-                AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    } else {
-                        Image(systemName: release.type.symbolName)
-                            .font(.largeTitle)
-                            .foregroundStyle(.white.opacity(0.6))
+            )
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let url = release.artworkURL {
+                    AsyncImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            Image(systemName: release.type.symbolName)
+                                .font(.largeTitle)
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
                     }
+                } else {
+                    Image(systemName: release.type.symbolName)
+                        .font(.largeTitle)
+                        .foregroundStyle(.white.opacity(0.6))
                 }
-            } else {
-                Image(systemName: release.type.symbolName)
-                    .font(.largeTitle)
-                    .foregroundStyle(.white.opacity(0.6))
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
     }
 
     // MARK: Metadata

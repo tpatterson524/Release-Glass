@@ -25,6 +25,25 @@ enum SidebarDestination: Hashable {
     case newThisWeek
     case allReleases
     case artists
+
+    /// Determines whether a release belongs in this sidebar section using precomputed date bounds.
+    /// Upcoming is strictly future releases only; All Releases is present backwards (plus undated items).
+    func includes(_ release: Release, bounds: ReleaseDateBounds) -> Bool {
+        switch self {
+        case .upcoming:
+            release.status(using: bounds) == .upcoming
+        case .newThisWeek:
+            release.isNew
+        case .allReleases:
+            release.status(using: bounds) != .upcoming
+        case .artists:
+            false
+        }
+    }
+
+    func includes(_ release: Release, now: Date = .now, calendar: Calendar = .current) -> Bool {
+        includes(release, bounds: ReleaseDateBounds(now: now, calendar: calendar))
+    }
 }
 
 struct SidebarView: View {
@@ -35,18 +54,30 @@ struct SidebarView: View {
     @Query(filter: #Predicate<Artist> { $0.isFollowing == true }) private var followedArtists: [Artist]
     @Query(filter: #Predicate<Release> { $0.isHidden == false }) private var releases: [Release]
 
-    private var upcomingCount: Int {
-        releases.filter {
-            let status = $0.status()
-            return status == .upcoming || status == .today || status == .tba
-        }.count
-    }
+    /// Computes all section counts in a single pass with precomputed date bounds.
+    private var sectionCounts: (upcoming: Int, new: Int, allReleases: Int) {
+        let followedIDs = Set(followedArtists.map(\.id))
+        let bounds = ReleaseDateBounds()
+        var upcoming = 0
+        var new = 0
+        var all = 0
 
-    private var newCount: Int {
-        releases.filter(\.isNew).count
+        for release in releases {
+            guard let artistID = release.artist?.id, followedIDs.contains(artistID) else {
+                continue
+            }
+            if release.isNew { new += 1 }
+            if bounds.status(for: release.releaseDate, precision: release.datePrecision) == .upcoming {
+                upcoming += 1
+            } else {
+                all += 1
+            }
+        }
+        return (upcoming, new, all)
     }
 
     var body: some View {
+        let counts = sectionCounts
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Release Glass")
@@ -63,9 +94,9 @@ struct SidebarView: View {
             }
             .padding(.bottom, 8)
 
-            navRow(.upcoming, title: "Upcoming", symbol: "calendar", count: upcomingCount)
-            navRow(.newThisWeek, title: "New", symbol: "sparkles", count: newCount)
-            navRow(.allReleases, title: "All Releases", symbol: "square.grid.2x2", count: releases.count)
+            navRow(.upcoming, title: "Upcoming", symbol: "calendar", count: counts.upcoming)
+            navRow(.newThisWeek, title: "New", symbol: "sparkles", count: counts.new)
+            navRow(.allReleases, title: "All Releases", symbol: "square.grid.2x2", count: counts.allReleases)
             navRow(.artists, title: "Artists", symbol: "person.2", count: followedArtists.count)
 
             Spacer()

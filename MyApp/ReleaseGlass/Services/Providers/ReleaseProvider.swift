@@ -22,6 +22,16 @@ import Foundation
 enum ProviderID: String, Codable, Sendable {
     case itunes
     case musicBrainz
+
+    func artistProfileURL(id: String) -> URL? {
+        guard !id.isEmpty else { return nil }
+        switch self {
+        case .itunes:
+            return URL(string: "https://music.apple.com/artist/\(id)")
+        case .musicBrainz:
+            return URL(string: "https://musicbrainz.org/artist/\(id)")
+        }
+    }
 }
 
 /// Plain, `Sendable` value types that cross the network/persistence boundary.
@@ -36,6 +46,20 @@ struct ProviderArtist: Sendable, Hashable, Identifiable {
     let detail: String?
 
     var id: String { "\(source.rawValue):\(sourceID)" }
+
+    var profileURL: URL? {
+        source.artistProfileURL(id: sourceID)
+    }
+
+    var profileHelpText: String? {
+        guard profileURL != nil else { return nil }
+        switch source {
+        case .itunes:
+            return "Double-click to open \(name) in Apple Music"
+        case .musicBrainz:
+            return "Double-click to open \(name) on MusicBrainz"
+        }
+    }
 }
 
 struct ProviderRelease: Sendable, Hashable, Identifiable {

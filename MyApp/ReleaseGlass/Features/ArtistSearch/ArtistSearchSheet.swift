@@ -24,6 +24,7 @@ struct ArtistSearchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(ReleaseSyncEngine.self) private var syncEngine
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.openURL) private var openURL
 
     @Query(filter: #Predicate<Artist> { $0.isFollowing == true }) private var followedArtists: [Artist]
 
@@ -69,61 +70,68 @@ struct ArtistSearchSheet: View {
 
             Divider()
 
-            if let errorMessage {
-                ContentUnavailableView(
-                    "Search Failed",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(errorMessage)
-                )
-            } else if results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty && !isSearching {
-                ContentUnavailableView.search(text: query)
-            } else if results.isEmpty {
-                ContentUnavailableView(
-                    "Follow Artists",
-                    systemImage: "music.mic",
-                    description: Text("Type an artist name above to pull their albums, EPs, singles, and upcoming releases.")
-                )
-            } else {
-                List(results) { artist in
-                    HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(.quaternary)
-                                .frame(width: 38, height: 38)
-                            Image(systemName: "music.mic")
-                                .foregroundStyle(.secondary)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(artist.name)
-                                .font(.headline)
-                            HStack(spacing: 6) {
-                                Text(artist.source == .itunes ? "iTunes" : "MusicBrainz")
-                                    .font(.caption2.weight(.medium))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.quaternary, in: Capsule())
-                                if let detail = artist.detail {
-                                    Text(detail)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-
-                        Spacer()
-
-                        followButton(for: artist)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .listStyle(.inset)
-            }
+            resultsContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 520, height: 420)
+        .frame(width: 520, height: 420, alignment: .top)
         .task(id: query) {
             await performDebouncedSearch()
+        }
+    }
+
+    @ViewBuilder
+    private var resultsContent: some View {
+        if let errorMessage {
+            ContentUnavailableView(
+                "Search Failed",
+                systemImage: "exclamationmark.triangle",
+                description: Text(errorMessage)
+            )
+        } else if results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty && !isSearching {
+            ContentUnavailableView.search(text: query)
+        } else if results.isEmpty {
+            ContentUnavailableView(
+                "Follow Artists",
+                systemImage: "music.mic",
+                description: Text("Type an artist name above to pull their albums, EPs, singles, and upcoming releases.")
+            )
+        } else {
+            List(results) { artist in
+                HStack(spacing: 12) {
+                    SearchResultAvatar(artistName: artist.name)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(artist.name)
+                            .font(.headline)
+                        HStack(spacing: 6) {
+                            Text(artist.source == .itunes ? "iTunes" : "MusicBrainz")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.quaternary, in: Capsule())
+                            if let detail = artist.detail {
+                                Text(detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
+                    Spacer()
+
+                    followButton(for: artist)
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    if let url = artist.profileURL {
+                        openURL(url)
+                    }
+                }
+                .help(artist.profileHelpText ?? "")
+            }
+            .listStyle(.inset)
         }
     }
 

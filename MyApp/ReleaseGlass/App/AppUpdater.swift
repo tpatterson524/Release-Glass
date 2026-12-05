@@ -57,7 +57,8 @@ final class AppUpdater {
         self.controller = controller
         observation = controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] updater, _ in
             let canCheck = updater.canCheckForUpdates
-            Task { @MainActor in self?.canCheckForUpdates = canCheck }
+            guard let self else { return }
+            Task { @MainActor in self.canCheckForUpdates = canCheck }
         }
     }
 

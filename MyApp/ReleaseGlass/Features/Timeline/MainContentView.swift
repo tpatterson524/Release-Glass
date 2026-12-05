@@ -37,22 +37,13 @@ struct MainContentView: View {
 
     private var filteredReleases: [Release] {
         let followedIDs = Set(followedArtists.map(\.id))
+        let bounds = ReleaseDateBounds()
 
         let bySection = allReleases.filter { release in
             guard let artistID = release.artist?.id, followedIDs.contains(artistID) else {
                 return false
             }
-            switch sidebarSelection {
-            case .upcoming:
-                let status = release.status()
-                return status == .upcoming || status == .today || status == .tba
-            case .newThisWeek:
-                return release.isNew
-            case .allReleases:
-                return true
-            case .artists:
-                return false
-            }
+            return sidebarSelection.includes(release, bounds: bounds)
         }
 
         let byType = typeFilter == nil ? bySection : bySection.filter { $0.type == typeFilter }
@@ -89,17 +80,19 @@ struct MainContentView: View {
         }
     }
 
-    private var activePalette: ArtworkPalette {
+    private func activePalette(for visibleReleases: [Release]) -> ArtworkPalette {
         if let selectedReleaseID,
            let match = allReleases.first(where: { $0.id == selectedReleaseID }) {
             return match.palette
         }
-        return filteredReleases.first?.palette ?? ArtworkPalette.fallback
+        return visibleReleases.first?.palette ?? ArtworkPalette.fallback
     }
 
     var body: some View {
+        let visibleReleases = sidebarSelection == .artists ? [] : filteredReleases
+
         ZStack {
-            AmbientBackdrop(palette: activePalette)
+            AmbientBackdrop(palette: activePalette(for: visibleReleases))
 
             HStack(alignment: .top, spacing: 16) {
                 SidebarView(
@@ -116,7 +109,7 @@ struct MainContentView: View {
                             LiveTypeFilterBar(selection: $typeFilter)
                         }
 
-                        if filteredReleases.isEmpty {
+                        if visibleReleases.isEmpty {
                             emptyState
                         } else {
                             ScrollView {
@@ -124,7 +117,7 @@ struct MainContentView: View {
                                     columns: [GridItem(.adaptive(minimum: 190), spacing: 18)],
                                     spacing: 18
                                 ) {
-                                    ForEach(filteredReleases) { release in
+                                    ForEach(visibleReleases) { release in
                                         ReleaseCardView(
                                             release: release,
                                             isSelected: release.id == selectedReleaseID,

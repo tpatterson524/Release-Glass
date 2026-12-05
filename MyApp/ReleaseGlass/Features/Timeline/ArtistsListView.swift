@@ -25,6 +25,7 @@ struct ArtistsListView: View {
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(ReleaseSyncEngine.self) private var syncEngine
+    @Environment(\.openURL) private var openURL
 
     @Query(
         filter: #Predicate<Artist> { $0.isFollowing == true },
@@ -106,6 +107,13 @@ struct ArtistsListView: View {
                         }
                         .padding(14)
                         .glassPlate(cornerRadius: 18)
+                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .onTapGesture(count: 2) {
+                            if let url = artist.profileURL {
+                                openURL(url)
+                            }
+                        }
+                        .help(artist.profileHelpText ?? "")
                     }
                 }
                 .padding(12)

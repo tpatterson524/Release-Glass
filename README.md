@@ -246,8 +246,9 @@ check with GitHub.
 - **Apple iTunes Search API**: public and unauthenticated. Apple limits it to about 20 requests per minute per IP without documenting the limit, and Release Glass stays under it.
 - **MusicBrainz**: free for non-commercial use. Release Glass sends `ReleaseGlass/<version> ( <your contact> )` as its User-Agent and stays within MusicBrainz's one-request-per-second limit.
 - **Cover Art Archive**: used only for artwork when iTunes has none.
+- **Deezer**: public and unauthenticated, used for artist photos (throttled to 4 requests per second, well under Deezer's 50-requests-per-5-seconds limit). Photos are loaded directly from Deezer and never stored.
 
-Release Glass is not affiliated with or endorsed by Apple or the MetaBrainz Foundation.
+Release Glass is not affiliated with or endorsed by Apple, the MetaBrainz Foundation, or Deezer.
 
 ---
 

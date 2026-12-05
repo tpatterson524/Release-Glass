@@ -28,7 +28,7 @@ struct ArtistRef: Sendable, Hashable, Identifiable {
     let musicBrainzID: String?
 }
 
-struct SyncSummary: Sendable, Equatable {
+nonisolated struct SyncSummary: Sendable, Equatable {
     var inserted = 0
     var updated = 0
     /// Releases that gained or changed a date; the notification scheduler should (re)schedule these.

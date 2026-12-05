@@ -35,13 +35,13 @@ struct ArtistPhoto: Sendable, Equatable {
 /// AND at least one of its albums shares a title with a release we already know about.
 struct DeezerArtistPhotoProvider: Sendable {
     /// Deezer allows 50 requests per 5 seconds. 4 per second stays far under that.
-    static let sharedThrottle = RequestThrottle(interval: .milliseconds(250))
+    nonisolated static let sharedThrottle = RequestThrottle(interval: .milliseconds(250))
 
     private let session: URLSession
     private let throttle: RequestThrottle
     private let base = "https://api.deezer.com"
 
-    init(
+    nonisolated init(
         session: URLSession = .shared,
         throttle: RequestThrottle = DeezerArtistPhotoProvider.sharedThrottle
     ) {

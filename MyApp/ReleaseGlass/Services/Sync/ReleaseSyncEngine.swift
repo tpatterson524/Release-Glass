@@ -132,14 +132,16 @@ final class ReleaseSyncEngine {
         }
 
         // Fetch from both providers concurrently when both IDs are known.
+        let resolvedITunesID = itunesID
         async let itunesReleases: [ProviderRelease] = {
-            guard let itunesID else { return [] }
-            return try await itunes.releases(forArtistWithID: itunesID)
+            guard let resolvedITunesID else { return [] }
+            return try await itunes.releases(forArtistWithID: resolvedITunesID)
         }()
 
+        let resolvedMBID = mbID
         async let mbReleases: [ProviderRelease] = {
-            guard let mbID, let mb else { return [] }
-            return try await mb.releases(forArtistWithID: mbID)
+            guard let resolvedMBID, let mb else { return [] }
+            return try await mb.releases(forArtistWithID: resolvedMBID)
         }()
 
         // Tolerate one provider failing as long as the other succeeds.

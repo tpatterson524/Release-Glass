@@ -22,7 +22,7 @@ import SwiftData
 
 /// How exact `Release.releaseDate` is. MusicBrainz often knows only a year or month
 /// for announced releases, so "2026-09" must not display as "1 Sep 2026".
-enum DatePrecision: String, Codable, CaseIterable, Sendable {
+nonisolated enum DatePrecision: String, Codable, CaseIterable, Sendable {
     case unknown, year, month, day
 
     /// Higher is more exact. Used when merging dates from different providers.
@@ -36,11 +36,45 @@ enum DatePrecision: String, Codable, CaseIterable, Sendable {
     }
 }
 
-enum ReleaseStatus: Sendable {
+nonisolated enum ReleaseStatus: Sendable {
     case tba        // no date yet
-    case upcoming   // date (or the end of its month/year) is still ahead
+    case upcoming   // date (or month/year) is strictly in the future
     case today      // exact day, and it is today
     case released
+}
+
+/// Precomputed calendar boundaries so filtering thousands of releases avoids per-item `Calendar` math.
+nonisolated struct ReleaseDateBounds: Sendable {
+    let todayStart: Date
+    let tomorrowStart: Date
+    let nextMonthStart: Date
+    let nextYearStart: Date
+
+    init(now: Date = .now, calendar: Calendar = .current) {
+        let todayStart = calendar.startOfDay(for: now)
+        self.todayStart = todayStart
+        self.tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart
+
+        let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: todayStart)) ?? todayStart
+        self.nextMonthStart = calendar.date(byAdding: .month, value: 1, to: monthStart) ?? tomorrowStart
+
+        let yearStart = calendar.date(from: calendar.dateComponents([.year], from: todayStart)) ?? todayStart
+        self.nextYearStart = calendar.date(byAdding: .year, value: 1, to: yearStart) ?? tomorrowStart
+    }
+
+    func status(for releaseDate: Date?, precision: DatePrecision) -> ReleaseStatus {
+        guard let releaseDate else { return .tba }
+        switch precision {
+        case .month:
+            return releaseDate >= nextMonthStart ? .upcoming : .released
+        case .year:
+            return releaseDate >= nextYearStart ? .upcoming : .released
+        case .day, .unknown:
+            if releaseDate >= tomorrowStart { return .upcoming }
+            if releaseDate >= todayStart { return .today }
+            return .released
+        }
+    }
 }
 
 /// One release (album, EP, single, ...) by a followed artist.
@@ -110,21 +144,11 @@ final class Release {
     // MARK: Derived state
 
     func status(now: Date = .now, calendar: Calendar = .current) -> ReleaseStatus {
-        guard let releaseDate else { return .tba }
-        let today = calendar.startOfDay(for: now)
+        ReleaseDateBounds(now: now, calendar: calendar).status(for: releaseDate, precision: datePrecision)
+    }
 
-        switch datePrecision {
-        case .month, .year:
-            // "Sometime in September" stays upcoming until September is over.
-            let unit: Calendar.Component = datePrecision == .month ? .month : .year
-            let end = calendar.dateInterval(of: unit, for: releaseDate)?.end ?? releaseDate
-            return end > today ? .upcoming : .released
-        case .day, .unknown:
-            let day = calendar.startOfDay(for: releaseDate)
-            if day > today { return .upcoming }
-            if day == today { return .today }
-            return .released
-        }
+    func status(using bounds: ReleaseDateBounds) -> ReleaseStatus {
+        bounds.status(for: releaseDate, precision: datePrecision)
     }
 
     var releaseDateLabel: String {
