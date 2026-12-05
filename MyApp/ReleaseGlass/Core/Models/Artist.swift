@@ -37,11 +37,13 @@ final class Artist {
     var musicBrainzID: String?
 
     var imageURL: URL?
+    var photoSourceRaw: String?
+    var photoCheckedAt: Date?
     var isFollowing: Bool = true
     var notificationsEnabled: Bool = true
     var followedAt: Date = Date.now
     var lastSyncedAt: Date?
-
+    
     @Relationship(deleteRule: .cascade, inverse: \Release.artist)
     var releases: [Release]? = []
 

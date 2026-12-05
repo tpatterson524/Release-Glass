@@ -35,6 +35,7 @@ final class ReleaseSyncEngine {
 
     private let store: ReleaseStore
     private let itunes: ITunesSearchProvider
+    @ObservationIgnored private let photos: ArtistPhotoService
     private let contactProvider: @Sendable () -> String
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -53,6 +54,7 @@ final class ReleaseSyncEngine {
     ) {
         self.store = store
         self.itunes = itunes
+        self.photos = ArtistPhotoService(store: store)
         self.defaults = defaults
         self.contactProvider = contactProvider
         self.lastSyncedAt = defaults.object(forKey: DefaultsKey.lastSyncedAt) as? Date
@@ -68,6 +70,11 @@ final class ReleaseSyncEngine {
             lastFullSyncAt = now
             defaults.set(now, forKey: DefaultsKey.lastFullSyncAt)
         }
+    }
+
+    /// Looks up missing artist photos in the background. Never blocks or fails a sync.
+    private func schedulePhotoRefresh() {
+        Task { [photos] in await photos.refreshMissingPhotos() }
     }
 
     private func makeMusicBrainz() -> MusicBrainzProvider? {
@@ -159,6 +166,8 @@ final class ReleaseSyncEngine {
         let summary = try await store.apply(combined, toArtist: ref.id, isInitialSync: isInitialSync)
         lastSyncError = nil
         recordSync(full: false)
+        // During syncAll() the photo pass runs once at the end instead of after every artist.
+        if !isSyncing { schedulePhotoRefresh() }
         return summary
     }
 
@@ -190,6 +199,7 @@ final class ReleaseSyncEngine {
         } catch {
             lastSyncError = error.localizedDescription
         }
+        schedulePhotoRefresh()
         return total
     }
 }

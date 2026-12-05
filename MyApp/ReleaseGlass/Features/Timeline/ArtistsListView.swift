@@ -49,10 +49,13 @@ struct ArtistsListView: View {
                 LazyVStack(spacing: 10) {
                     ForEach(artists) { artist in
                         HStack(spacing: 14) {
-                            Image(systemName: "music.mic")
-                                .font(.title3)
-                                .frame(width: 40, height: 40)
-                                .background(.white.opacity(0.14), in: Circle())
+                            let standIn = artist.coverStandIn
+                            ArtistAvatar(
+                                photoURL: artist.imageURL,
+                                fallbackArtworkURL: standIn?.artworkURL,
+                                size: 40,
+                                tint: standIn?.palette.colors.first ?? .white
+                            )
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(artist.name)
@@ -109,5 +112,17 @@ struct ArtistsListView: View {
             }
             .scrollIndicators(.hidden)
         }
+    }
+}
+
+private extension Artist {
+    /// The release whose cover stands in for a missing photo: the newest one already out,
+    /// or, if every release is still upcoming, whichever has artwork.
+    var coverStandIn: Release? {
+        let withArt = (releases ?? []).filter { !$0.isHidden && $0.artworkURL != nil }
+        let now = Date.now
+        let alreadyOut = withArt.filter { ($0.releaseDate ?? .distantFuture) <= now }
+        return (alreadyOut.isEmpty ? withArt : alreadyOut)
+            .max { ($0.releaseDate ?? .distantPast) < ($1.releaseDate ?? .distantPast) }
     }
 }
