@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/main-grid.jpg" alt="Release Glass main discography grid with Liquid Glass sidebar, filter bar, and dynamic timeline scrubber" width="900">
+  <img src="docs/screenshots/main-grid.png" alt="Release Glass main discography grid with Liquid Glass sidebar, filter bar, and dynamic timeline scrubber" width="900">
 </p>
 
 ---
@@ -46,11 +46,11 @@ future releases**, and sends a local notification on the morning a record comes 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/release-detail.jpg" alt="Release Detail sheet showing extracted artwork palette, catalog source IDs, and Spotify / Apple Music actions">
+      <img src="docs/screenshots/release-detail.png" alt="Release Detail sheet showing extracted artwork palette, catalog source IDs, and Spotify / Apple Music actions">
       <p align="center"><em>Release Detail sheet with extracted color palette, catalog source IDs, and direct Spotify / Apple Music links</em></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/artists-view.jpg" alt="Followed Artists view showing per-artist release counts, sync timestamps, and Deezer artist avatars">
+      <img src="docs/screenshots/artists-view.png" alt="Followed Artists view showing per-artist release counts, sync timestamps, and Deezer artist avatars">
       <p align="center"><em>Followed Artists view with per-artist catalog counts, last-sync status, and quick refresh/unfollow controls</em></p>
     </td>
   </tr>
