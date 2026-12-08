@@ -215,7 +215,7 @@ All data stays locally in ReleaseGlass.store inside the app's sandbox container.
 - **Cover Art Archive**: used only for artwork when iTunes has none.
 - **Deezer**: Public and unauthenticated; used for artist avatars (throttled to 4 requests/second).
 
-Release Glass was conceptualized and designed by @tpatterson524 and built with help from @djp3 and AI models from Anthropic and Google. Release Glass is not affiliated with or endorsed by Apple, the MetaBrainz Foundation, Spotify, or Deezer.
+Release Glass was conceptualized and designed by [@tpatterson524] and built with help from [@djp3] and AI models from Anthropic and Google. Release Glass is not affiliated with or endorsed by Apple, the MetaBrainz Foundation, Spotify, or Deezer.
 
 ---
 
