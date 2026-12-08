@@ -5,8 +5,8 @@
 <h1 align="center">Release Glass</h1>
 
 <p align="center">
-  <strong>A native macOS music discography and upcoming-release tracker built with SwiftUI, SwiftData, and Liquid Glass.</strong><br>
-  Zero-auth iTunes + MusicBrainz metadata · dynamic artwork color palettes · release-day notifications
+  <strong>A music discography and upcoming-release tracker with notifications built for Mac.</strong><br>
+  Because music is beautiful and finding it should be too.
 </p>
 
 <p align="center">
@@ -20,24 +20,6 @@
 <p align="center">
   <img src="docs/screenshots/main-grid.png" alt="Release Glass main discography grid with Liquid Glass sidebar, filter bar, and dynamic timeline scrubber" width="900">
 </p>
-
----
-
-## What it is
-
-Release Glass keeps track of the artists you follow. Follow an artist and the app pulls their
-discography (albums, EPs, singles, live records, soundtracks, and more), watches for **announced
-future releases**, and sends a local notification on the morning a record comes out.
-
-| Feature Area | How it works under the hood |
-|---|---|
-| **Native macOS** | Pure SwiftUI for macOS 26+, using AppKit only for `ImageIO` thumbnail downsampling, window titlebar integration, and launching hidden at login. Sandboxed with outgoing network only and standard menu commands (`⌘N` to follow an artist, `⌘F` to search, `⌘,` for Settings). |
-| **Discography & upcoming tracker** | Merges each followed artist's back catalogue with announced future dates into one unified timeline across **All Releases**, **New**, **Upcoming**, and **Artists** views. |
-| **SwiftUI + SwiftData** | Local `@Model` store for `Artist` and `Release`, written by a background `@ModelActor` (`ReleaseStore`) so multi-provider catalog syncs never block 120fps scrolling. |
-| **Liquid Glass** | System `glassEffect` for floating sidebars, segmented filter pills, and search capsules, paired with Metal-cached translucent cards tinted by each cover's artwork. |
-| **Zero-auth metadata** | Combines Apple's iTunes Search API and MusicBrainz with no accounts, logins, or API keys required. |
-| **Dynamic color palettes** | Samples every cover down to four distinct colors that tint its card and smoothly animate the window's 3×3 `MeshGradient` backdrop when your selection changes. |
-| **Release-day notifications** | Local alerts scheduled for **9:00 AM on release day**, automatically reconciled after every sync. |
 
 ---
 
@@ -58,23 +40,32 @@ future releases**, and sends a local notification on the morning a record comes 
 
 ---
 
+## Never miss new music again, whether you're the first fan or the billionth.
+
+Release Glass keeps track of all the releases of the artists you follow. No Taylor Swift boosting algorithms, no cluttering ads, no premium paywall limits. All code is open source and all data stays local. Follow an artist and the app pulls their
+discography (albums, EPs, singles, live records, soundtracks, and more) straight to your library in timeline order, watches for **announced
+future releases**, and sends a local notification on the big day. Find out before your feed and drop the FOMO with the beat!
+
+---
+
 ## Features
 
-### 🎵 Follow artists without name collisions
-- Search artists directly inside the app (`⌘N` or **Follow an Artist +** in the sidebar). Searches debounce for **350 ms** after you stop typing to stay safely under Apple's rate limit.
+### 🎵 Follow artists without limits
+- Other release trackers cap your artists but Release Glass lets you keep tabs on them all 100% free.
+- Search artists directly inside the app (`⌘N` or **Follow an Artist +** in the sidebar).
 - Distinct artists who share the exact same name are disambiguated by genre and provider ID so separate catalogs never merge onto one profile.
 - On the initial sync when following an artist, back-catalogue releases that are already out are marked as seen so following an artist with 100+ releases won't flood your **New** view.
 
-### 📅 Fast navigation across 12,000+ releases
-- **Customizable Sidebar:** Drag and drop **All Releases**, **New**, **Upcoming**, and **Artists** into your preferred order—the top item automatically becomes your default launch view.
-- **Type & Date Filtering:** Filter any view by **All**, **Album**, **EP**, **Single**, or **Live**, search by artist/title, type year ranges (`2024-2026`), or pick an exact date / date range from the search bar's calendar popover.
+### 📅 Fast navigation across tens of thousands of releases
+- **Customizable Sidebar:** Drag and drop **All Releases**, **New**, **Upcoming**, and **Artists** into your preferred order and the top item automatically becomes your default launch view.
+- **Type & Date Filtering:** Filter any view by **All**, **Album**, **EP**, **Single**, or **Live**, search by artist/title, type year ranges (`2024-2026`), or pick an exact date / date range from the search bar's calendar popup.
 - **Dynamic Timeline Scrubber:** When browsing 12 or more releases, an interactive timeline rail along the right edge automatically adapts its granularity (**Year**, **Month & Year**, or **Month & Day**) based on the catalog's date span and displays a floating Liquid Glass scrub bubble as you hover or drag.
 - **True Date Precision:** MusicBrainz often knows only *"2027"* or *"September 2026"* for early announcements; Release Glass preserves that exact precision instead of inventing *"1 Sep 2026"*.
 
 ### 🔍 Release detail & streaming links
 Double-click any card (or choose **Show Details** from its context menu) to inspect:
 - High-resolution cover art over a backdrop tinted with that release's own extracted palette
-- Type and status badges (*Out Today*, *Upcoming*, *Date TBA*, *Released*)
+- Type and status badges (*Out Today*, *Upcoming*, *Released*)
 - Release date alongside its precision (*Exact day*, *Month*, *Year*)
 - Track count, linked catalog IDs (**iTunes** and **MusicBrainz**), and last-updated timestamp
 - Direct **Open in Spotify** (opening natively in `Spotify.app` when installed or falling back to web), **Open in Apple Music**, **Mark as New / Seen**, **Hide**, and **Unfollow** actions
@@ -87,7 +78,8 @@ Double-click any card (or choose **Show Details** from its context menu) to insp
 4. Tints each card and smoothly transitions the window's **`AmbientBackdrop`** (`3×3 MeshGradient`) whenever you click a release.
 
 ### 🔔 Release-day notifications & background sync
-- `NotificationScheduler` schedules local `UNUserNotificationCenter` alerts for **9:00 AM local time** on exact-day release dates for followed artists with notifications enabled.
+- `NotificationScheduler` schedules local `UNUserNotificationCenter` alerts by default for **9:00 AM local time** on exact-day release dates for followed artists with notifications enabled.
+- Notification time and targets can be customized - hear from all your artists, only certain ones, or none at all. 
 - Syncs automatically on launch (if more than an hour has elapsed since the last sync) and roughly **every 4 hours** while running, even when the main window is closed.
 - **Open at login** (`Settings ▸ Background`) starts Release Glass hidden in the background, accessible anytime from its **menu bar icon** or Dock icon.
 - If one catalog is unreachable, the sync completes cleanly using results from the other.
@@ -95,6 +87,17 @@ Double-click any card (or choose **Show Details** from its context menu) to insp
 ### ♿ Accessibility
 - **Reduce Motion** disables the drifting mesh backdrop and card hover scaling.
 - **Reduce Transparency** replaces translucent glass surfaces with solid, high-contrast tinted plates.
+
+| Feature Area | How it works under the hood |
+|---|---|
+| **Native macOS** | Pure SwiftUI for macOS 26+, using AppKit only for `ImageIO` thumbnail downsampling, window titlebar integration, and launching hidden at login. Sandboxed with outgoing network only and standard menu commands (`⌘N` to follow an artist, `⌘F` to search, `⌘,` for Settings). |
+| **Discography & upcoming tracker** | Merges each followed artist's back catalogue with announced future dates into one unified timeline across **All Releases**, **New**, **Upcoming**, and **Artists** views. |
+| **SwiftUI + SwiftData** | Local `@Model` store for `Artist` and `Release`, written by a background `@ModelActor` (`ReleaseStore`) so multi-provider catalog syncs never block 120fps scrolling. |
+| **Liquid Glass** | System `glassEffect` for floating sidebars, segmented filter pills, and search capsules, paired with Metal-cached translucent cards tinted by each cover's artwork. |
+| **Zero-auth metadata** | Combines Apple's iTunes Search API and MusicBrainz with no accounts, logins, or API keys required. |
+| **Dynamic color palettes** | Samples every cover down to four distinct colors that tint its card and smoothly animate the window's 3×3 `MeshGradient` backdrop when your selection changes. |
+| **Release-day notifications** | Local alerts scheduled for **9:00 AM on release day**, automatically reconciled after every sync. |
+
 
 ---
 
@@ -212,14 +215,13 @@ All data stays locally in ReleaseGlass.store inside the app's sandbox container.
 - **Cover Art Archive**: used only for artwork when iTunes has none.
 - **Deezer**: Public and unauthenticated; used for artist avatars (throttled to 4 requests/second).
 
-Release Glass is not affiliated with or endorsed by Apple, the MetaBrainz Foundation, Spotify, or Deezer.
+Release Glass was conceptualized and designed by @tpatterson524 and built with help from @djp3 and AI models from Anthropic and Google. Release Glass is not affiliated with or endorsed by Apple, the MetaBrainz Foundation, Spotify, or Deezer.
 
 ---
 
 ## License
 
-Release Glass is licensed under the **GNU General Public License, version 3 only** (`GPL-3.0-only`).
-See [`LICENSE`](LICENSE) for the full text.
+Release Glass is licensed under the **GNU General Public License, version 3 only** (`GPL-3.0-only`). In the simplest terms, any derivative project using Release Glass' code must also remain open source. See [`LICENSE`](LICENSE) for the full text.
 
 The app carries [Sparkle](https://sparkle-project.org), under its own license, whose text is in
 the app beside its own, in `Contents/Resources/LICENSE-Sparkle`.
