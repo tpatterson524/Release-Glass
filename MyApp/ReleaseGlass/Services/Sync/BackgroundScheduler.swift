@@ -19,7 +19,13 @@
 
 import Foundation
 
-/// Periodically refreshes followed artists in the background and updates scheduled notifications.
+/// Keeps followed artists up to date and the release-day notifications in step with them.
+///
+/// It runs for as long as the app does, whether or not its window is open: once at launch, then
+/// about every 4 hours. The repeating sync is an `NSBackgroundActivityScheduler` activity, so macOS
+/// picks an efficient moment (not on a low battery, for example) and the timer keeps working while
+/// the app is in the background. To keep syncing after a restart, the app can open at login
+/// (Settings ▸ Background).
 @MainActor
 @Observable
 final class BackgroundScheduler {
@@ -27,13 +33,18 @@ final class BackgroundScheduler {
 
     private let syncEngine: ReleaseSyncEngine
     private let notifications: NotificationScheduler
-    private let interval: Duration
-    private var loopTask: Task<Void, Never>?
+    private let interval: TimeInterval
+    @ObservationIgnored private var activity: NSBackgroundActivityScheduler?
+    @ObservationIgnored private var launchTask: Task<Void, Never>?
+
+    /// The launch sync is skipped if a full sync finished more recently than this,
+    /// for example when the app is relaunched after an update.
+    static let launchSyncThreshold: TimeInterval = 3600
 
     init(
         syncEngine: ReleaseSyncEngine,
         notifications: NotificationScheduler,
-        interval: Duration = .seconds(4 * 3600) // Every 4 hours
+        interval: TimeInterval = 4 * 3600 // Every 4 hours
     ) {
         self.syncEngine = syncEngine
         self.notifications = notifications
@@ -41,35 +52,47 @@ final class BackgroundScheduler {
     }
 
     func start() {
-        guard loopTask == nil else { return }
+        guard !isRunning else { return }
         isRunning = true
 
-        loopTask = Task { [weak self] in
+        launchTask = Task { [weak self] in
             guard let self else { return }
-            _ = await self.notifications.requestAuthorizationIfNeeded()
-
-            // Initial startup sync if we haven't synced in the last hour.
-            let shouldSyncNow = self.syncEngine.lastSyncedAt.map {
-                Date.now.timeIntervalSince($0) > 3600
-            } ?? true
-
-            if shouldSyncNow {
-                await self.runCycle()
-            } else {
-                await self.notifications.reconcileAll()
+            if self.notifications.isGloballyEnabled {
+                _ = await self.notifications.requestAuthorizationIfNeeded()
             }
 
-            while !Task.isCancelled {
-                try? await Task.sleep(for: self.interval)
-                guard !Task.isCancelled else { break }
+            let syncedRecently = self.syncEngine.lastFullSyncAt.map {
+                Date.now.timeIntervalSince($0) < Self.launchSyncThreshold
+            } ?? false
+
+            if syncedRecently {
+                await self.notifications.reconcileAll()
+            } else {
                 await self.runCycle()
             }
         }
+
+        let activity = NSBackgroundActivityScheduler(identifier: Self.activityIdentifier)
+        activity.repeats = true
+        activity.interval = interval
+        activity.tolerance = interval / 4
+        activity.qualityOfService = .utility
+        // macOS calls this on a background queue; the sync itself runs on the main actor.
+        activity.schedule { @Sendable [self] completion in
+            let done = Completion(completion)
+            Task { @MainActor in
+                await self.runCycle()
+                done.finish()
+            }
+        }
+        self.activity = activity
     }
 
     func stop() {
-        loopTask?.cancel()
-        loopTask = nil
+        launchTask?.cancel()
+        launchTask = nil
+        activity?.invalidate()
+        activity = nil
         isRunning = false
     }
 
@@ -77,4 +100,24 @@ final class BackgroundScheduler {
         _ = await syncEngine.syncAll()
         await notifications.reconcileAll()
     }
+
+    /// Re-schedules or clears pending release notifications immediately after Settings change.
+    func reconcileNotifications() async {
+        if notifications.isGloballyEnabled {
+            _ = await notifications.requestAuthorizationIfNeeded()
+        }
+        await notifications.reconcileAll()
+    }
+
+    private static var activityIdentifier: String {
+        "\(Bundle.main.bundleIdentifier ?? "ReleaseGlass").sync"
+    }
+}
+
+/// Carries `NSBackgroundActivityScheduler`'s completion handler to the main actor. macOS accepts
+/// the call from any thread, and it's called exactly once.
+private struct Completion: @unchecked Sendable {
+    private let handler: NSBackgroundActivityScheduler.CompletionHandler
+    init(_ handler: @escaping NSBackgroundActivityScheduler.CompletionHandler) { self.handler = handler }
+    func finish() { handler(.finished) }
 }

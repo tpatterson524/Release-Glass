@@ -24,6 +24,7 @@ struct ArtistSearchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(ReleaseSyncEngine.self) private var syncEngine
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.openURL) private var openURL
 
     @Query(filter: #Predicate<Artist> { $0.isFollowing == true }) private var followedArtists: [Artist]
 
@@ -41,7 +42,20 @@ struct ArtistSearchSheet: View {
         Set(followedArtists.compactMap(\.musicBrainzID))
     }
 
+    /// Counts how many search hits share a normalized name so we can show extra disambiguation
+    /// context (like provider ID or genre) when multiple distinct artists have the exact same name.
+    private var nameCollisionCounts: [String: Int] {
+        var counts: [String: Int] = [:]
+        for artist in results {
+            let key = Release.normalisedKey(artist.name)
+            counts[key, default: 0] += 1
+        }
+        return counts
+    }
+
     var body: some View {
+        let collisions = nameCollisionCounts
+
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
@@ -69,61 +83,87 @@ struct ArtistSearchSheet: View {
 
             Divider()
 
-            if let errorMessage {
-                ContentUnavailableView(
-                    "Search Failed",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(errorMessage)
-                )
-            } else if results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty && !isSearching {
-                ContentUnavailableView.search(text: query)
-            } else if results.isEmpty {
-                ContentUnavailableView(
-                    "Follow Artists",
-                    systemImage: "music.mic",
-                    description: Text("Type an artist name above to pull their albums, EPs, singles, and upcoming releases.")
-                )
-            } else {
-                List(results) { artist in
-                    HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(.quaternary)
-                                .frame(width: 38, height: 38)
-                            Image(systemName: "music.mic")
-                                .foregroundStyle(.secondary)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(artist.name)
-                                .font(.headline)
-                            HStack(spacing: 6) {
-                                Text(artist.source == .itunes ? "iTunes" : "MusicBrainz")
-                                    .font(.caption2.weight(.medium))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.quaternary, in: Capsule())
-                                if let detail = artist.detail {
-                                    Text(detail)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-
-                        Spacer()
-
-                        followButton(for: artist)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .listStyle(.inset)
-            }
+            resultsContent(collisions: collisions)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 520, height: 420)
+        .frame(width: 520, height: 420, alignment: .top)
         .task(id: query) {
             await performDebouncedSearch()
+        }
+    }
+
+    @ViewBuilder
+    private func resultsContent(collisions: [String: Int]) -> some View {
+        if let errorMessage {
+            ContentUnavailableView(
+                "Search Failed",
+                systemImage: "exclamationmark.triangle",
+                description: Text(errorMessage)
+            )
+        } else if results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty && !isSearching {
+            ContentUnavailableView.search(text: query)
+        } else if results.isEmpty {
+            ContentUnavailableView(
+                "Follow Artists",
+                systemImage: "music.mic",
+                description: Text("Type an artist name above to pull their albums, EPs, singles, and upcoming releases.")
+            )
+        } else {
+            List(results) { artist in
+                let isAmbiguousName = (collisions[Release.normalisedKey(artist.name)] ?? 0) > 1
+
+                HStack(spacing: 12) {
+                    SearchResultAvatar(artistName: artist.name)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(artist.name)
+                            .font(.headline)
+                        HStack(spacing: 6) {
+                            Text(artist.source == .itunes ? "iTunes" : "MusicBrainz")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.quaternary, in: Capsule())
+
+                            if let detail = artist.detail, !detail.isEmpty {
+                                Text(detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            if isAmbiguousName {
+                                Text("ID \(shortID(for: artist))")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
+                    Spacer()
+
+                    followButton(for: artist)
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    if let url = artist.profileURL {
+                        openURL(url)
+                    }
+                }
+                .help(artist.profileHelpText ?? "")
+            }
+            .listStyle(.inset)
+        }
+    }
+
+    private func shortID(for artist: ProviderArtist) -> String {
+        switch artist.source {
+        case .itunes:
+            return artist.sourceID
+        case .musicBrainz:
+            return String(artist.sourceID.prefix(8))
         }
     }
 
@@ -169,11 +209,22 @@ struct ArtistSearchSheet: View {
         defer { isSearching = false }
 
         do {
-            results = try await syncEngine.searchArtists(matching: trimmed)
+            let raw = try await syncEngine.searchArtists(matching: trimmed)
+            results = Self.deduplicateExactIDs(raw)
         } catch is CancellationError {
             // Ignore cancelled typing tasks
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Removes only true duplicate entries that share the exact same `(source, sourceID)`,
+    /// keeping distinct artists who happen to share the same name separated.
+    private static func deduplicateExactIDs(_ raw: [ProviderArtist]) -> [ProviderArtist] {
+        var seen = Set<String>()
+        return raw.filter { artist in
+            let key = "\(artist.source.rawValue)::\(artist.sourceID)"
+            return seen.insert(key).inserted
         }
     }
 

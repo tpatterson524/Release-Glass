@@ -37,6 +37,8 @@ final class Artist {
     var musicBrainzID: String?
 
     var imageURL: URL?
+    var photoSourceRaw: String?
+    var photoCheckedAt: Date?
     var isFollowing: Bool = true
     var notificationsEnabled: Bool = true
     var followedAt: Date = Date.now
@@ -57,5 +59,31 @@ final class Artist {
         self.itunesID = itunesID
         self.musicBrainzID = musicBrainzID
         self.imageURL = imageURL
+    }
+
+    // MARK: Derived state
+
+    var itunesProfileURL: URL? {
+        guard let itunesID, !itunesID.isEmpty else { return nil }
+        return URL(string: "https://music.apple.com/artist/\(itunesID)")
+    }
+
+    var musicBrainzProfileURL: URL? {
+        guard let musicBrainzID, !musicBrainzID.isEmpty else { return nil }
+        return URL(string: "https://musicbrainz.org/artist/\(musicBrainzID)")
+    }
+
+    /// The web profile URL for this artist, preferring iTunes / Apple Music and falling back to MusicBrainz.
+    var profileURL: URL? {
+        itunesProfileURL ?? musicBrainzProfileURL
+    }
+
+    var profileHelpText: String? {
+        if itunesProfileURL != nil {
+            return "Double-click to open \(name) in Apple Music"
+        } else if musicBrainzProfileURL != nil {
+            return "Double-click to open \(name) on MusicBrainz"
+        }
+        return nil
     }
 }

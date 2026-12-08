@@ -17,12 +17,15 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 //
 
+#if canImport(AppKit)
+import AppKit
+#endif
 import Foundation
 import SwiftData
 
 /// How exact `Release.releaseDate` is. MusicBrainz often knows only a year or month
 /// for announced releases, so "2026-09" must not display as "1 Sep 2026".
-enum DatePrecision: String, Codable, CaseIterable, Sendable {
+nonisolated enum DatePrecision: String, Codable, CaseIterable, Sendable {
     case unknown, year, month, day
 
     /// Higher is more exact. Used when merging dates from different providers.
@@ -36,11 +39,127 @@ enum DatePrecision: String, Codable, CaseIterable, Sendable {
     }
 }
 
-enum ReleaseStatus: Sendable {
+nonisolated enum ReleaseStatus: Sendable {
     case tba        // no date yet
-    case upcoming   // date (or the end of its month/year) is still ahead
+    case upcoming   // date (or month/year) is strictly in the future
     case today      // exact day, and it is today
     case released
+}
+
+/// Filter mode for matching releases by exact release date or date range.
+nonisolated enum ReleaseDateFilterMode: String, CaseIterable, Identifiable, Sendable {
+    case any
+    case onDate
+    case dateRange
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .any: "Any Date"
+        case .onDate: "On Date"
+        case .dateRange: "Date Range"
+        }
+    }
+}
+
+/// User-selected date filter applied alongside text search in release views.
+nonisolated struct ReleaseDateFilter: Equatable, Sendable {
+    var mode: ReleaseDateFilterMode = .any
+    var exactDate: Date = .now
+    var startDate: Date = Calendar.current.date(byAdding: .month, value: -1, to: .now) ?? .now
+    var endDate: Date = .now
+
+    var isActive: Bool { mode != .any }
+
+    var summaryLabel: String {
+        switch mode {
+        case .any:
+            return "Filter by release date"
+        case .onDate:
+            return "On \(exactDate.formatted(date: .abbreviated, time: .omitted))"
+        case .dateRange:
+            let lower = min(startDate, endDate)
+            let upper = max(startDate, endDate)
+            return "\(lower.formatted(date: .abbreviated, time: .omitted)) – \(upper.formatted(date: .abbreviated, time: .omitted))"
+        }
+    }
+
+    func matches(_ releaseDate: Date?, precision: DatePrecision, calendar: Calendar = .current) -> Bool {
+        switch mode {
+        case .any:
+            return true
+        case .onDate:
+            guard let releaseDate else { return false }
+            switch precision {
+            case .day, .unknown:
+                return calendar.isDate(releaseDate, inSameDayAs: exactDate)
+            case .month:
+                let r = calendar.dateComponents([.year, .month], from: releaseDate)
+                let t = calendar.dateComponents([.year, .month], from: exactDate)
+                return r.year == t.year && r.month == t.month
+            case .year:
+                return calendar.component(.year, from: releaseDate) == calendar.component(.year, from: exactDate)
+            }
+        case .dateRange:
+            guard let releaseDate else { return false }
+            let lower = calendar.startOfDay(for: min(startDate, endDate))
+            let upperDay = calendar.startOfDay(for: max(startDate, endDate))
+            guard let upperExclusive = calendar.date(byAdding: .day, value: 1, to: upperDay) else {
+                return false
+            }
+            switch precision {
+            case .day, .unknown:
+                return releaseDate >= lower && releaseDate < upperExclusive
+            case .month:
+                guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: releaseDate)),
+                      let nextMonth = calendar.date(byAdding: .month, value: 1, to: monthStart) else {
+                    return false
+                }
+                return nextMonth > lower && monthStart < upperExclusive
+            case .year:
+                guard let yearStart = calendar.date(from: calendar.dateComponents([.year], from: releaseDate)),
+                      let nextYear = calendar.date(byAdding: .year, value: 1, to: yearStart) else {
+                    return false
+                }
+                return nextYear > lower && yearStart < upperExclusive
+            }
+        }
+    }
+}
+
+/// Precomputed calendar boundaries so filtering thousands of releases avoids per-item `Calendar` math.
+nonisolated struct ReleaseDateBounds: Sendable {
+    let todayStart: Date
+    let tomorrowStart: Date
+    let nextMonthStart: Date
+    let nextYearStart: Date
+
+    init(now: Date = .now, calendar: Calendar = .current) {
+        let todayStart = calendar.startOfDay(for: now)
+        self.todayStart = todayStart
+        self.tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart
+
+        let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: todayStart)) ?? todayStart
+        self.nextMonthStart = calendar.date(byAdding: .month, value: 1, to: monthStart) ?? tomorrowStart
+
+        let yearStart = calendar.date(from: calendar.dateComponents([.year], from: todayStart)) ?? todayStart
+        self.nextYearStart = calendar.date(byAdding: .year, value: 1, to: yearStart) ?? tomorrowStart
+    }
+
+    func status(for releaseDate: Date?, precision: DatePrecision) -> ReleaseStatus {
+        guard let releaseDate else { return .tba }
+        switch precision {
+        case .month:
+            return releaseDate >= nextMonthStart ? .upcoming : .released
+        case .year:
+            return releaseDate >= nextYearStart ? .upcoming : .released
+        case .day, .unknown:
+            if releaseDate >= tomorrowStart { return .upcoming }
+            if releaseDate >= todayStart { return .today }
+            return .released
+        }
+    }
 }
 
 /// One release (album, EP, single, ...) by a followed artist.
@@ -66,6 +185,8 @@ final class Release {
     var paletteCSV: String = ""
     var trackCount: Int?
     var storeURL: URL?
+    /// Direct Spotify album URL resolved via MusicBrainz URL relationships during sync.
+    var spotifyURL: URL?
 
     // Source identities, used to merge the same release arriving from different providers.
     var itunesID: String?
@@ -113,22 +234,55 @@ final class Release {
 
     // MARK: Derived state
 
-    func status(now: Date = .now, calendar: Calendar = .current) -> ReleaseStatus {
-        guard let releaseDate else { return .tba }
-        let today = calendar.startOfDay(for: now)
+    /// Direct Spotify album link when resolved, falling back to a pre-filled Spotify search.
+    /// Prefers the native `spotify:` URI scheme when Spotify.app is installed on macOS.
+    var spotifyDestinationURL: URL? {
+        let useDesktopApp = Self.isSpotifyAppInstalled
 
-        switch datePrecision {
-        case .month, .year:
-            // "Sometime in September" stays upcoming until September is over.
-            let unit: Calendar.Component = datePrecision == .month ? .month : .year
-            let end = calendar.dateInterval(of: unit, for: releaseDate)?.end ?? releaseDate
-            return end > today ? .upcoming : .released
-        case .day, .unknown:
-            let day = calendar.startOfDay(for: releaseDate)
-            if day > today { return .upcoming }
-            if day == today { return .today }
-            return .released
+        if let spotifyURL {
+            if useDesktopApp,
+               let albumID = spotifyURL.pathComponents.last,
+               !albumID.isEmpty,
+               albumID != "album",
+               let appURI = URL(string: "spotify:album:\(albumID)") {
+                return appURI
+            }
+            return spotifyURL
         }
+
+        let query = [artist?.name, title]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !query.isEmpty else { return nil }
+
+        if useDesktopApp,
+           let encodedSearch = query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+           let appSearchURI = URL(string: "spotify:search:\(encodedSearch)") {
+            return appSearchURI
+        }
+
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+            return nil
+        }
+        return URL(string: "https://open.spotify.com/search/\(encoded)")
+    }
+
+    private static var isSpotifyAppInstalled: Bool {
+        #if canImport(AppKit)
+        guard let probe = URL(string: "spotify:album:0") else { return false }
+        return NSWorkspace.shared.urlForApplication(toOpen: probe) != nil
+        #else
+        return false
+        #endif
+    }
+
+    func status(now: Date = .now, calendar: Calendar = .current) -> ReleaseStatus {
+        ReleaseDateBounds(now: now, calendar: calendar).status(for: releaseDate, precision: datePrecision)
+    }
+
+    func status(using bounds: ReleaseDateBounds) -> ReleaseStatus {
+        bounds.status(for: releaseDate, precision: datePrecision)
     }
 
     var releaseDateLabel: String {
@@ -138,6 +292,64 @@ final class Release {
         case .month: return releaseDate.formatted(.dateTime.month(.wide).year())
         case .day, .unknown: return releaseDate.formatted(.dateTime.day().month(.abbreviated).year())
         }
+    }
+
+    // MARK: Search & Date Filtering
+
+    /// Matches a release against the active date filter and free-text query
+    /// (supporting artist name, release title, formatted/ISO release dates, and typed year ranges like "2024-2026").
+    func matches(
+        searchQuery: String,
+        dateFilter: ReleaseDateFilter,
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard dateFilter.matches(releaseDate, precision: datePrecision, calendar: calendar) else {
+            return false
+        }
+
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return true }
+
+        if title.localizedStandardContains(query) { return true }
+        if artist?.name.localizedStandardContains(query) == true { return true }
+        if releaseDateLabel.localizedStandardContains(query) { return true }
+
+        if let releaseDate {
+            // Support typed year ranges such as "2024-2026" or "2024 to 2026"
+            if let yearRange = Self.parseYearRange(from: query) {
+                let releaseYear = calendar.component(.year, from: releaseDate)
+                if yearRange.contains(releaseYear) { return true }
+            }
+
+            let isoDate = releaseDate.formatted(.iso8601.year().month().day())
+            if isoDate.localizedStandardContains(query) { return true }
+
+            let fullDate = releaseDate.formatted(.dateTime.month(.wide).day().year())
+            if fullDate.localizedStandardContains(query) { return true }
+
+            let numericDate = releaseDate.formatted(.dateTime.month(.defaultDigits).day(.defaultDigits).year())
+            if numericDate.localizedStandardContains(query) { return true }
+        }
+
+        return false
+    }
+
+    private static func parseYearRange(from query: String) -> ClosedRange<Int>? {
+        let normalized = query
+            .replacingOccurrences(of: " to ", with: "-", options: .caseInsensitive)
+            .replacingOccurrences(of: "..", with: "-")
+            .replacingOccurrences(of: "–", with: "-")
+        let parts = normalized
+            .split(separator: "-")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2,
+              parts[0].count == 4,
+              parts[1].count == 4,
+              let startYear = Int(parts[0]),
+              let endYear = Int(parts[1]) else {
+            return nil
+        }
+        return min(startYear, endYear)...max(startYear, endYear)
     }
 
     // MARK: Deduplication

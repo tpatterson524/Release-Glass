@@ -22,7 +22,7 @@ import SwiftUI
 /// A small set of colours sampled from album artwork, stored as hex strings so it stays
 /// `Sendable` and can be cached on `Release.paletteCSV`. (Sampling itself comes later:
 /// downsample to ~32x32 and cluster, or use MusicKit's artwork colours when available.)
-struct ArtworkPalette: Equatable, Sendable {
+nonisolated struct ArtworkPalette: Equatable, Sendable {
     var hexes: [String]
 
     static let fallback = ArtworkPalette(hexes: ["#3B4BA8", "#7A3FA0", "#1F7A8C", "#C2527A"])
@@ -35,7 +35,7 @@ struct ArtworkPalette: Equatable, Sendable {
         self.init(hexes: csv.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) })
     }
 
-    var colors: [Color] { hexes.map { Color(hex: $0) } }
+    @MainActor var colors: [Color] { hexes.map { Color(hex: $0) } }
 }
 
 extension Release {

@@ -25,7 +25,7 @@ import Foundation
 /// Apple enforces an undocumented ~20 calls/minute rate limit per IP; `sharedThrottle` paces requests
 /// across all callers at 3.1-second intervals (~19 calls/min) and backs off cleanly on 403/429.
 struct ITunesSearchProvider: ReleaseProvider {
-    static let sharedThrottle = RequestThrottle(interval: .milliseconds(3100))
+    nonisolated static let sharedThrottle = RequestThrottle(interval: .milliseconds(3100))
     /// Retries after a 403 or 429 before giving up with `ProviderError.rateLimited`.
     static let maxRetries = 3
 
@@ -36,7 +36,7 @@ struct ITunesSearchProvider: ReleaseProvider {
     private let throttle: RequestThrottle
     private let base = "https://itunes.apple.com"
 
-    init(
+    nonisolated init(
         country: String = Locale.current.region?.identifier ?? "US",
         session: URLSession = .shared,
         throttle: RequestThrottle = ITunesSearchProvider.sharedThrottle

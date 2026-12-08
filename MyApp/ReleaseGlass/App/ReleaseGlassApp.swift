@@ -22,6 +22,10 @@ import SwiftUI
 
 @main
 struct ReleaseGlassApp: App {
+    static let mainWindowID = "main"
+
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
     private let environment: AppEnvironment
 
     init() {
@@ -31,16 +35,15 @@ struct ReleaseGlassApp: App {
         } catch {
             fatalError("Could not open the local store: \(error)")
         }
+        // Syncing starts with the app, not its window, which isn't shown when it opens at login.
+        environment.backgroundScheduler.start()
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.mainWindowID) {
             MainContentView()
                 .environment(environment)
                 .environment(environment.syncEngine)
-                .task {
-                    environment.backgroundScheduler.start()
-                }
         }
         .modelContainer(environment.container)
         .windowStyle(.hiddenTitleBar)
@@ -58,6 +61,11 @@ struct ReleaseGlassApp: App {
 
         Settings {
             SettingsView()
+                .modelContainer(environment.container)
+        }
+
+        MenuBarExtra("Release Glass", systemImage: "music.note.list", isInserted: $showMenuBarIcon) {
+            MenuBarMenu(environment: environment)
         }
     }
 }

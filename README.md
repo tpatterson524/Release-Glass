@@ -5,8 +5,8 @@
 <h1 align="center">Release Glass</h1>
 
 <p align="center">
-  <strong>A native macOS music discography and upcoming-release tracker built with SwiftUI, SwiftData, and Liquid Glass.</strong><br>
-  Zero-auth iTunes + MusicBrainz metadata · dynamic artwork color palettes · release-day notifications
+  <strong>A music discography and upcoming-release tracker with notifications built for Mac.</strong><br>
+  Because music is beautiful and finding it should be too.
 </p>
 
 <p align="center">
@@ -17,104 +17,116 @@
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--only-blue">
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/main-grid.png" alt="Release Glass main discography grid with Liquid Glass sidebar, filter bar, and dynamic timeline scrubber" width="900">
+</p>
+
 ---
 
-## What it is
+## Screenshots
 
-Release Glass keeps track of the artists you follow. Follow an artist and the app pulls their
-discography (albums, EPs, singles, live records, soundtracks, and more), watches for **announced
-future releases**, and sends a notification on the morning a record comes out.
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/release-detail.png" alt="Release Detail sheet showing extracted artwork palette, catalog source IDs, and Spotify / Apple Music actions">
+      <p align="center"><em>Release Detail sheet with extracted color palette, catalog source IDs, and direct Spotify / Apple Music links</em></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/artists-view.png" alt="Followed Artists view showing per-artist release counts, sync timestamps, and Deezer artist avatars">
+      <p align="center"><em>Followed Artists view with per-artist catalog counts, last-sync status, and quick refresh/unfollow controls</em></p>
+    </td>
+  </tr>
+</table>
 
-Each part of the GitHub description maps to a specific piece of the app:
+---
 
-| Description | What it means in the code |
-|---|---|
-| **Native macOS** | A pure SwiftUI app for macOS 26+, using AppKit only for image decoding. Sandboxed, outgoing network only, with a hidden title bar and standard menu commands (`⌘N` to follow an artist, `⌘,` for Settings). |
-| **Discography *and* upcoming-release tracker** | It merges each followed artist's back catalogue with announced dates into one timeline, with **Upcoming**, **New**, **All Releases**, and **Artists** views. |
-| **SwiftUI** | Every screen: the sidebar, the release grid, the artist search sheet, the release detail sheet, and Settings. |
-| **SwiftData** | A local `@Model` store for `Artist` and `Release`, written by a background `@ModelActor` so syncing never blocks the UI. |
-| **Liquid Glass** | System `glassEffect` / `GlassEffectContainer` for controls and plates, plus a custom glass card for album artwork. |
-| **Zero-auth iTunes + MusicBrainz metadata** | Two public catalogs with no accounts, logins, or API keys. iTunes works immediately. MusicBrainz only asks for a contact string to put in the User-Agent. |
-| **Dynamic artwork color palettes** | Each cover is sampled down to four vibrant colors that tint its card and drive an animated mesh-gradient backdrop. |
-| **Release-day notifications** | Local notifications at **9:00 AM on release day**, re-checked after every sync. |
+## Never miss new music again, whether you're the first fan or the billionth.
+
+Release Glass keeps track of all the releases of the artists you follow. No Taylor Swift boosting algorithms, no cluttering ads, no premium paywall limits. All code is open source and all data stays local. Follow an artist and the app pulls their
+discography (albums, EPs, singles, live records, soundtracks, and more) straight to your library in timeline order, watches for **announced
+future releases**, and sends a local notification on the big day. Find out before your feed and drop the FOMO with the beat!
 
 ---
 
 ## Features
 
-### 🎵 Follow artists, get their whole catalogue
-- Search artists from inside the app (`⌘N` or the **+** button). Search waits 350 ms after you stop typing so it stays under Apple's rate limit.
-- Following an artist links their iTunes ID and MusicBrainz ID automatically and syncs both catalogs at the same time.
-- On the first sync, releases that are already out are marked as seen, so following a band with 40 albums doesn't fill your **New** badge.
+### 🎵 Follow artists without limits
+- Other release trackers cap your artists but Release Glass lets you keep tabs on them all 100% free.
+- Search artists directly inside the app (`⌘N` or **Follow an Artist +** in the sidebar).
+- Distinct artists who share the exact same name are disambiguated by genre and provider ID so separate catalogs never merge onto one profile.
+- On the initial sync when following an artist, back-catalogue releases that are already out are marked as seen so following an artist with 100+ releases won't flood your **New** view.
 
-### 📅 Upcoming and new releases
-- **Upcoming** lists future, same-day, and TBA releases, soonest first. TBA releases go last.
-- **New** shows releases you haven't looked at yet. Clicking a card marks it as seen.
-- **All Releases** shows the full discography, newest first.
-- On macOS 26, a floating **Liquid Glass filter bar** narrows any view to Albums, EPs, Singles, or Live.
-- Dates keep their real precision. MusicBrainz often knows only *"2027"* or *"September 2026"*, and Release Glass shows exactly that rather than inventing *"1 Sep 2026"*. A release dated only by month counts as upcoming until the month is over.
+### 📅 Fast navigation across tens of thousands of releases
+- **Customizable Sidebar:** Drag and drop **All Releases**, **New**, **Upcoming**, and **Artists** into your preferred order and the top item automatically becomes your default launch view.
+- **Type & Date Filtering:** Filter any view by **All**, **Album**, **EP**, **Single**, or **Live**, search by artist/title, type year ranges (`2024-2026`), or pick an exact date / date range from the search bar's calendar popup.
+- **Dynamic Timeline Scrubber:** When browsing 12 or more releases, an interactive timeline rail along the right edge automatically adapts its granularity (**Year**, **Month & Year**, or **Month & Day**) based on the catalog's date span and displays a floating Liquid Glass scrub bubble as you hover or drag.
+- **True Date Precision:** MusicBrainz often knows only *"2027"* or *"September 2026"* for early announcements; Release Glass preserves that exact precision instead of inventing *"1 Sep 2026"*.
 
-### 🔍 Release detail
-Double-click a card (or choose **Show Details** from its context menu) to see:
-- Large artwork over a backdrop made from that release's own colors
-- Type and status badges (*Out Today*, *Upcoming*, *Date TBA*, *Released*)
-- Release date with its precision (*exact day*, *month*, *year*)
-- Track count, the catalogs this release was found in, and when it was last updated
-- **Open in Apple Music** / **Open on MusicBrainz**, **Mark as Seen / New**, and **Hide**
+### 🔍 Release detail & streaming links
+Double-click any card (or choose **Show Details** from its context menu) to inspect:
+- High-resolution cover art over a backdrop tinted with that release's own extracted palette
+- Type and status badges (*Out Today*, *Upcoming*, *Released*)
+- Release date alongside its precision (*Exact day*, *Month*, *Year*)
+- Track count, linked catalog IDs (**iTunes** and **MusicBrainz**), and last-updated timestamp
+- Direct **Open in Spotify** (opening natively in `Spotify.app` when installed or falling back to web), **Open in Apple Music**, **Mark as New / Seen**, **Hide**, and **Unfollow** actions
 
 ### 🎨 Dynamic artwork color palettes
-`PaletteExtractor` creates a palette for every cover:
-1. It shrinks the artwork to a **32×32** bitmap.
-2. It groups pixels into 4,096 RGB buckets (16 levels per channel).
-3. It scores each bucket by how often it appears, with a bonus for **saturation** and a penalty for near-black and blown-out white.
-4. It picks up to **four visually distinct colors** (minimum RGB distance 0.22). Monochrome covers still get a full palette.
+`PaletteExtractor` samples each cover once and caches the result on the model (`Release.paletteCSV`):
+1. Shrinks the artwork to a **32×32** bitmap and groups pixels into 4,096 RGB buckets.
+2. Scores buckets by frequency with a bonus for **saturation** and a penalty for near-black and blown-out white.
+3. Selects up to **four visually distinct colors** (minimum RGB distance `0.22`), generating balanced palettes even for monochrome covers.
+4. Tints each card and smoothly transitions the window's **`AmbientBackdrop`** (`3×3 MeshGradient`) whenever you click a release.
 
-The palette is **saved on the release** (`Release.paletteCSV`), so each cover is only sampled once. It tints that release's glass card, and the selected release's palette drives the **`AmbientBackdrop`**, a 3×3 `MeshGradient` that drifts slowly behind the whole window and fades between palettes when your selection changes.
-
-### 🔔 Release-day notifications
-- `NotificationScheduler` schedules a local `UNUserNotificationCenter` alert for **9:00 AM local time** on the release date.
-- It only schedules releases with an **exact-day** date, from artists you still follow who have notifications turned on, and skips hidden releases.
-- After every sync it rebuilds the schedule: it adds alerts for new dates, moves alerts whose dates changed, and removes alerts for releases that were hidden or unfollowed.
-
-### 🔄 Background sync
-- The app syncs when it launches, and then **every 4 hours while it is running**.
-- **Sync Now** in the sidebar syncs everything, and each artist row has its own refresh button.
-- If one catalog fails, the sync still uses results from the other.
+### 🔔 Release-day notifications & background sync
+- `NotificationScheduler` schedules local `UNUserNotificationCenter` alerts by default for **9:00 AM local time** on exact-day release dates for followed artists with notifications enabled.
+- Notification time and targets can be customized - hear from all your artists, only certain ones, or none at all. 
+- Syncs automatically on launch (if more than an hour has elapsed since the last sync) and roughly **every 4 hours** while running, even when the main window is closed.
+- **Open at login** (`Settings ▸ Background`) starts Release Glass hidden in the background, accessible anytime from its **menu bar icon** or Dock icon.
+- If one catalog is unreachable, the sync completes cleanly using results from the other.
 
 ### ♿ Accessibility
-- **Reduce Motion** stops the drifting backdrop and the hover scaling on cards.
-- **Reduce Transparency** replaces the glass cards with solid backgrounds in the same tint.
+- **Reduce Motion** disables the drifting mesh backdrop and card hover scaling.
+- **Reduce Transparency** replaces translucent glass surfaces with solid, high-contrast tinted plates.
+
+| Feature Area | How it works under the hood |
+|---|---|
+| **Native macOS** | Pure SwiftUI for macOS 26+, using AppKit only for `ImageIO` thumbnail downsampling, window titlebar integration, and launching hidden at login. Sandboxed with outgoing network only and standard menu commands (`⌘N` to follow an artist, `⌘F` to search, `⌘,` for Settings). |
+| **Discography & upcoming tracker** | Merges each followed artist's back catalogue with announced future dates into one unified timeline across **All Releases**, **New**, **Upcoming**, and **Artists** views. |
+| **SwiftUI + SwiftData** | Local `@Model` store for `Artist` and `Release`, written by a background `@ModelActor` (`ReleaseStore`) so multi-provider catalog syncs never block 120fps scrolling. |
+| **Liquid Glass** | System `glassEffect` for floating sidebars, segmented filter pills, and search capsules, paired with Metal-cached translucent cards tinted by each cover's artwork. |
+| **Zero-auth metadata** | Combines Apple's iTunes Search API and MusicBrainz with no accounts, logins, or API keys required. |
+| **Dynamic color palettes** | Samples every cover down to four distinct colors that tint its card and smoothly animate the window's 3×3 `MeshGradient` backdrop when your selection changes. |
+| **Release-day notifications** | Local alerts scheduled for **9:00 AM on release day**, automatically reconciled after every sync. |
+
 
 ---
 
-## Zero-auth metadata: how the two catalogs work together
+## Zero-auth metadata: how the catalogs work together
 
-Release Glass uses **two free, public catalogs**. Neither needs an account, OAuth, or a paid key.
+Release Glass combines **two free, public catalogs** without requiring accounts, OAuth, or API keys:
 
 | | **Apple iTunes Search API** | **MusicBrainz** |
 |---|---|---|
-| Setup | None. Works immediately. | Optional: add a contact email or URL in **Settings** (`⌘,`). MusicBrainz requires one in the User-Agent. |
-| Best for | Catalog discographies, **exact** release and pre-order dates, **1000×1000** artwork, Apple Music links | Reliable artist IDs (MBIDs), **accurate release types**, and **dates announced early** (often only a year or month) |
-| Artwork | Apple's `100x100bb` thumbnail URL rewritten to `1000x1000bb` | Cover Art Archive (`front-500`) as a fallback |
-| Rate limiting | About 20 requests/min per IP. Requests are spaced **3.1 s** apart, and 403/429 responses are retried with backoff. | About 1 request/sec. Requests are spaced **1.1 s** apart, and 503 responses are retried with backoff. |
+| **Setup** | None—works out of the box. | Optional: add a contact email or URL in **Settings** (`⌘,`) for the `User-Agent` header. |
+| **Strengths** | Complete discographies, **exact** release & pre-order dates, **1000×1000** artwork, Apple Music links | Canonical MBIDs, **accurate release types** (*Live*, *Compilation*, *Soundtrack*), early date announcements, and Spotify URL relationships |
+| **Artwork** | `100x100bb` thumbnail URLs upgraded to `1000x1000bb` and downsampled to `420px` Retina thumbnails via `ImageIO` | Cover Art Archive (`front-500`) fallback |
+| **Rate limiting** | Spaced **3.1 s** apart (~20 req/min) with automatic backoff on `403`/`429` | Spaced **1.1 s** apart (~1 req/sec) with automatic backoff on `503` |
 
-The same album often comes back from both catalogs. `ReleaseStore` decides which releases are the same one like this:
+When the same release arrives from both catalogs, `ReleaseStore` deduplicates it **strictly within that artist's catalog**:
 
 1. **Same catalog ID:** a release a catalog sent before always matches its earlier copy.
-2. **Same title and kind:** otherwise it matches a release with the same **normalized key** (artist + title with case, accents, punctuation, and Apple's `" - Single"` / `" - EP"` suffixes removed) **and the same kind**: a single or EP only matches a single or EP, and an album only matches an album. This keeps a **single and the album named after it** apart, while an album's explicit and clean editions still merge. The kind comes from each catalog's main classification, so a remix single or a live EP still counts as a single or EP.
+2. **Same title and kind:** otherwise it matches a release with the same normalized `artist|title` key (stripping case, accents, punctuation, and `" - Single"` / `" - EP"` suffixes) **and the same kind**: a single or EP only matches a single or EP, and an album only matches an album. This keeps a **single and the album named after it** apart, while an album's explicit and clean editions still merge. The kind comes from each catalog's main classification, so a remix single or a live EP still counts as a single or EP.
 
 A release linked to one catalog's single and the other catalog's album (earlier versions could do this) is repaired on the next sync. It keeps its iTunes copy and takes its details from it, and the MusicBrainz copy is matched again. If that leaves the same release split in two, one half from each catalog, the halves are put back together, keeping hidden and seen state from both.
 
 When two copies match, these rules decide what's kept:
 
-| Field | Which value wins |
+| Field | Merge rule |
 |---|---|
-| **Release date** | The more precise date wins (day > month > year). When both are equally precise, **iTunes** wins. |
-| **Release type** | **MusicBrainz** wins (secondary types such as *Live*, *Compilation*, and *Soundtrack* take priority). Otherwise the app guesses the type from the iTunes title and track count. |
-| **Artwork** | **iTunes** 1000×1000 art replaces Cover Art Archive art once. A new artwork URL resets the saved palette. |
-| **Track count / store link** | The first catalog to supply one wins. |
-
-Merging can run any number of times, so repeat syncs only add new releases and correct existing ones.
+| **Release date** | Higher precision wins (`day > month > year`). At equal precision, **iTunes** wins. |
+| **Release type** | **MusicBrainz** wins when available; otherwise inferred from iTunes metadata and track count. |
+| **Artwork** | **iTunes** `1000×1000` artwork upgrades Cover Art Archive art and resets the cached palette. |
+| **Track count / links** | First catalog to supply a value wins; Spotify links resolve in the background. |
 
 ---
 
@@ -125,6 +137,7 @@ flowchart LR
     subgraph UI["SwiftUI (MainActor)"]
         MCV[MainContentView] --> SB[SidebarView]
         MCV --> RC[ReleaseCardView]
+        MCV --> TS[DynamicTimelineScrubber]
         MCV --> AL[ArtistsListView]
         MCV --> AS[ArtistSearchSheet]
         MCV --> RD[ReleaseDetailSheet]
@@ -132,10 +145,12 @@ flowchart LR
     end
 
     subgraph Services
-        BS[BackgroundScheduler<br/>every 4 h] --> SE[ReleaseSyncEngine]
+        BS[BackgroundScheduler<br/>launch + every ~4 h] --> SE[ReleaseSyncEngine]
         BS --> NS[NotificationScheduler<br/>9 AM release-day alerts]
         SE --> IT[ITunesSearchProvider]
         SE --> MB[MusicBrainzProvider]
+        SE --> SL[SpotifyLinkService]
+        SE --> AP[ArtistPhotoService]
         RC --> PE[PaletteExtractor]
     end
 
@@ -146,53 +161,14 @@ flowchart LR
     SE -->|ProviderRelease DTOs| RS
     UI -->|@Query| SD
     NS --> SD
-```
 
+```
 - **Value types between layers.** Providers return plain `Sendable` structs (`ProviderArtist`, `ProviderRelease`) and never touch SwiftData models. The store hands back `ArtistRef` snapshots in the same way.
 - **One actor owns all background writes.** `ReleaseStore` is a `@ModelActor` with its own `ModelContext`. The UI reads the same store through `@Query` on the main context.
 - **Provider protocol.** `ReleaseProvider` (`searchArtists`, `releases(forArtistWithID:)`) makes it straightforward to add another catalog.
 - **Shared request throttles.** Each catalog has one `RequestThrottle` actor shared by every caller, so the whole app stays within that service's rate limit.
 - **Local-only, CloudKit-ready.** The store explicitly disables CloudKit and App Groups, so the app builds with a **free Personal Team**. The models still follow CloudKit's rules (default values, optional relationships, no `.unique`), so iCloud sync can be turned on later.
 - **Safe date handling.** `PartialDate` parses `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, and full ISO timestamps, and stores each date at **local noon** so it never shifts a day across time zones or daylight-saving changes.
-
-### Project layout
-
-```
-MyApp/
-├── ReleaseGlass/
-│   ├── App/
-│   │   ├── ReleaseGlassApp.swift        # @main, window, menu commands, Settings scene
-│   │   ├── AppEnvironment.swift         # Builds and wires the store, sync engine, schedulers, and updater
-│   │   └── AppUpdater.swift             # Sparkle: daily update checks, Check for Updates…
-│   ├── Core/
-│   │   ├── Models/                      # Artist, Release (+ DatePrecision, ReleaseStatus), ReleaseType
-│   │   └── Persistence/                 # Local SwiftData container, ReleaseStore (@ModelActor, merge logic)
-│   ├── DesignSystem/
-│   │   ├── LiquidGlass.swift            # liquidGlassCard (custom) + glassPlate (system Liquid Glass)
-│   │   ├── AmbientBackdrop.swift        # ArtworkPalette + animated MeshGradient backdrop
-│   │   └── GlassPreview.swift           # Xcode preview of the design using sample data
-│   ├── Features/
-│   │   ├── ArtistSearch/                # Search and follow sheet
-│   │   ├── ReleaseDetail/               # Release detail sheet
-│   │   ├── Settings/                    # Catalog status, MusicBrainz contact, connection test
-│   │   ├── Sidebar/                     # Navigation, counts, Sync Now
-│   │   └── Timeline/                    # Main grid, release cards, followed-artists list
-│   └── Services/
-│       ├── Artwork/PaletteExtractor.swift
-│       ├── Notifications/NotificationScheduler.swift
-│       ├── Providers/                   # ReleaseProvider protocol, iTunes, MusicBrainz, PartialDate
-│       └── Sync/                        # ReleaseSyncEngine, BackgroundScheduler
-├── Assets.xcassets/                     # App icon set
-├── Release Glass.icon/                  # Icon Composer source
-└── LICENSE-Sparkle                      # Sparkle's license, shipped inside the app
-Config/
-├── Info.plist                           # Sparkle keys (feed, public EdDSA key, signed-feed rules)
-└── ReleaseGlass.entitlements            # Sandbox access to Sparkle's installer service
-scripts/                                 # release.sh and its helpers (see RELEASING.md)
-release-notes/                           # One Markdown file per version, shown in the update window
-VERSION                                  # The version the next release will have
-Release Glass.xcodeproj/
-```
 
 ---
 
@@ -235,10 +211,7 @@ open "Release Glass.xcodeproj"
 5. Press `⌘N`, search for an artist, and click **Follow**.
 
 ### Where data lives
-Everything is stored locally in a SwiftData store named `ReleaseGlass.store` inside the app's
-sandbox container. Nothing is sent anywhere except catalog lookups to `itunes.apple.com`,
-`musicbrainz.org`, and `coverartarchive.org`, and, in a published release, a daily update
-check with GitHub.
+All data stays locally in ReleaseGlass.store inside the app's sandbox container. Outgoing network requests go strictly to itunes.apple.com, musicbrainz.org, coverartarchive.org, api.deezer.com (for artist avatars, loaded directly and never stored), and GitHub (daily update checks in signed release builds).
 
 ---
 
@@ -247,15 +220,15 @@ check with GitHub.
 - **Apple iTunes Search API**: public and unauthenticated. Apple limits it to about 20 requests per minute per IP without documenting the limit, and Release Glass stays under it.
 - **MusicBrainz**: free for non-commercial use. Release Glass sends `ReleaseGlass/<version> ( <your contact> )` as its User-Agent and stays within MusicBrainz's one-request-per-second limit.
 - **Cover Art Archive**: used only for artwork when iTunes has none.
+- **Deezer**: Public and unauthenticated; used for artist avatars (throttled to 4 requests/second).
 
-Release Glass is not affiliated with or endorsed by Apple or the MetaBrainz Foundation.
+Release Glass was conceptualized and designed by [@tpatterson524](https://github.com/tpatterson524) and built with help from [@djp3](https://github.com/djp3) and AI models from Anthropic and Google. Release Glass is not affiliated with or endorsed by Apple, the MetaBrainz Foundation, Spotify, or Deezer.
 
 ---
 
 ## License
 
-Release Glass is licensed under the **GNU General Public License, version 3 only** (`GPL-3.0-only`).
-See [`LICENSE`](LICENSE) for the full text.
+Release Glass is licensed under the **GNU General Public License, version 3 only** (`GPL-3.0-only`). In the simplest terms, any derivative project using Release Glass' code must also remain open source. See [`LICENSE`](LICENSE) for the full text.
 
 The app carries [Sparkle](https://sparkle-project.org), under its own license, whose text is in
 the app beside its own, in `Contents/Resources/LICENSE-Sparkle`.

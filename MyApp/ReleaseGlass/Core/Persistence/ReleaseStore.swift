@@ -28,7 +28,7 @@ struct ArtistRef: Sendable, Hashable, Identifiable {
     let musicBrainzID: String?
 }
 
-struct SyncSummary: Sendable, Equatable {
+nonisolated struct SyncSummary: Sendable, Equatable {
     var inserted = 0
     var updated = 0
     /// Releases that gained or changed a date; the notification scheduler should (re)schedule these.
@@ -60,11 +60,15 @@ actor ReleaseStore {
         }
     }
 
-    /// Follows an artist found via a provider search, reusing an existing record when one matches.
+    /// Follows an artist found via a provider search, reusing an existing record when one matches
+    /// the exact provider source ID.
     @discardableResult
     func follow(_ found: ProviderArtist) throws -> ArtistRef {
         let artist: Artist
         if let existing = try existingArtist(matching: found) {
+            if !existing.isFollowing {
+                existing.followedAt = .now
+            }
             existing.isFollowing = true
             artist = existing
         } else {
@@ -81,7 +85,7 @@ actor ReleaseStore {
         return ArtistRef(id: artist.id, name: artist.name, itunesID: artist.itunesID, musicBrainzID: artist.musicBrainzID)
     }
 
-    /// Records the other provider's ID for an artist, e.g. after `MusicBrainzProvider.resolveArtist`.
+    /// Records the other provider's ID for an artist, e.g. after unambiguous cross-provider resolution.
     func link(_ found: ProviderArtist, toArtist artistID: UUID) throws {
         let artist = try requireArtist(artistID)
         switch found.source {
@@ -94,15 +98,23 @@ actor ReleaseStore {
         try modelContext.save()
     }
 
+    /// Unfollows an artist and clears its cached releases so a subsequent re-follow
+    /// starts cleanly without stale or cross-merged catalog items.
     func unfollow(artistID: UUID) throws {
         let artist = try requireArtist(artistID)
         artist.isFollowing = false
+        artist.lastSyncedAt = nil
+        if let cachedReleases = artist.releases {
+            for release in cachedReleases {
+                modelContext.delete(release)
+            }
+        }
         try modelContext.save()
     }
 
     // MARK: Releases
 
-    /// Merges provider results into the library. Safe to call repeatedly and with results from several providers.
+    /// Merges provider results into the library scoped strictly to `artistID`.
     ///
     /// Each incoming release is matched to one of the artist's releases by `match(_:artistName:in:)`,
     /// or added as a new one.
@@ -202,7 +214,7 @@ actor ReleaseStore {
     /// Repairs releases that link one catalog's single or EP to the other catalog's album of the same
     /// name, which versions that matched on title alone could do. When this sync has both linked copies
     /// and they're of opposite kinds, the release drops its MusicBrainz link and takes everything the
-    /// catalogs supply (type, date, artwork, links) from its iTunes copy alone. It keeps your hidden,
+    /// catalogs supply (type, date, artwork, store link) from its iTunes copy alone, and its Spotify link is looked up again. It keeps your hidden,
     /// seen and notified state. The MusicBrainz copy is then matched again like any other.
     /// Returns the repaired releases, whose dates may have changed.
     static func unlinkMismatchedCatalogs(in releases: [Release], incoming: [ProviderRelease]) -> [Release] {
@@ -231,6 +243,8 @@ actor ReleaseStore {
             }
             release.trackCount = itunes.trackCount
             release.storeURL = itunes.storeURL
+            // Found through the wrong MusicBrainz link, so it may open the other release; look it up again.
+            release.spotifyURL = nil
             release.lastUpdatedAt = .now
             repaired.append(release)
         }
@@ -276,6 +290,8 @@ actor ReleaseStore {
         }
         if kept.trackCount == nil { kept.trackCount = removed.trackCount }
         if kept.storeURL == nil { kept.storeURL = removed.storeURL }
+        // The MusicBrainz half's Spotify link came from its release group, so it beats a title search.
+        if let url = removed.spotifyURL { kept.spotifyURL = url }
         kept.isHidden = kept.isHidden || removed.isHidden
         kept.isNew = kept.isNew && removed.isNew
         kept.firstSeenAt = min(kept.firstSeenAt, removed.firstSeenAt)

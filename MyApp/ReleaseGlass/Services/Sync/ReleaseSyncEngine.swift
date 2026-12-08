@@ -27,22 +27,60 @@ final class ReleaseSyncEngine {
     private(set) var isSyncing = false
     private(set) var syncingArtistIDs: Set<UUID> = []
     private(set) var lastSyncError: String?
+    /// When any sync last succeeded, shown in the sidebar.
     private(set) var lastSyncedAt: Date?
+    /// When a sync of every followed artist last finished. `BackgroundScheduler` skips the launch
+    /// sync if this is recent. Both dates are saved, so they survive a relaunch.
+    private(set) var lastFullSyncAt: Date?
 
     private let store: ReleaseStore
     private let itunes: ITunesSearchProvider
+    @ObservationIgnored private let photos: ArtistPhotoService
+    @ObservationIgnored private let spotifyLinks: SpotifyLinkService
     private let contactProvider: @Sendable () -> String
+    @ObservationIgnored private let defaults: UserDefaults
+
+    private enum DefaultsKey {
+        static let lastSyncedAt = "lastSyncedAt"
+        static let lastFullSyncAt = "lastFullSyncAt"
+    }
 
     init(
         store: ReleaseStore,
         itunes: ITunesSearchProvider = ITunesSearchProvider(),
+        defaults: UserDefaults = .standard,
         contactProvider: @escaping @Sendable () -> String = {
             UserDefaults.standard.string(forKey: "musicBrainzContact") ?? ""
         }
     ) {
         self.store = store
         self.itunes = itunes
+        self.photos = ArtistPhotoService(store: store)
+        self.spotifyLinks = SpotifyLinkService()
+        self.defaults = defaults
         self.contactProvider = contactProvider
+        self.lastSyncedAt = defaults.object(forKey: DefaultsKey.lastSyncedAt) as? Date
+        self.lastFullSyncAt = defaults.object(forKey: DefaultsKey.lastFullSyncAt) as? Date
+    }
+
+    /// Records a successful sync of one artist, or (`full`) of the whole library, and saves it.
+    private func recordSync(full: Bool) {
+        let now = Date.now
+        lastSyncedAt = now
+        defaults.set(now, forKey: DefaultsKey.lastSyncedAt)
+        if full {
+            lastFullSyncAt = now
+            defaults.set(now, forKey: DefaultsKey.lastFullSyncAt)
+        }
+    }
+
+    /// Looks up missing artist photos and Spotify album links in the background. Never blocks or fails a sync.
+    private func scheduleEnrichmentRefresh() {
+        let container = store.modelContainer
+        Task { [photos, spotifyLinks] in
+            await photos.refreshMissingPhotos()
+            await spotifyLinks.refreshMissingLinks(in: container)
+        }
     }
 
     private func makeMusicBrainz() -> MusicBrainzProvider? {
@@ -67,7 +105,7 @@ final class ReleaseSyncEngine {
 
     // MARK: Follow & Sync
 
-    /// Follows a search result, cross-links its iTunes/MusicBrainz IDs, and performs an initial catalog sync.
+    /// Follows a search result, cross-links its iTunes/MusicBrainz IDs when unambiguous, and performs an initial catalog sync.
     @discardableResult
     func followAndSync(_ found: ProviderArtist) async throws -> SyncSummary {
         let ref = try await store.follow(found)
@@ -83,31 +121,42 @@ final class ReleaseSyncEngine {
         var itunesID = ref.itunesID
         var mbID = ref.musicBrainzID
         let mb = makeMusicBrainz()
+        let targetNameKey = Release.normalisedKey(ref.name)
 
-        // Cross-resolve missing provider IDs so we get both 1000x1000 artwork AND announced future dates.
-        if mbID == nil, let mb {
-            if let resolved = try? await mb.resolveArtist(named: ref.name) {
-                try? await store.link(resolved, toArtist: ref.id)
-                mbID = resolved.sourceID
+        // Cross-resolve missing provider IDs ONLY when the target provider has a single
+        // unambiguous exact-name match. This prevents common artist names (e.g. "Henrik")
+        // from merging distinct artists' discographies onto one profile.
+        if mbID == nil, let mb, !targetNameKey.isEmpty {
+            if let matches = try? await mb.searchArtists(matching: ref.name) {
+                let exactMatches = matches.filter { Release.normalisedKey($0.name) == targetNameKey }
+                if exactMatches.count == 1, let unique = exactMatches.first {
+                    try? await store.link(unique, toArtist: ref.id)
+                    mbID = unique.sourceID
+                }
             }
         }
-        if itunesID == nil {
-            if let matches = try? await itunes.searchArtists(matching: ref.name),
-               let exact = matches.first(where: { Release.normalisedKey($0.name) == Release.normalisedKey(ref.name) }) {
-                try? await store.link(exact, toArtist: ref.id)
-                itunesID = exact.sourceID
+
+        if itunesID == nil, !targetNameKey.isEmpty {
+            if let matches = try? await itunes.searchArtists(matching: ref.name) {
+                let exactMatches = matches.filter { Release.normalisedKey($0.name) == targetNameKey }
+                if exactMatches.count == 1, let unique = exactMatches.first {
+                    try? await store.link(unique, toArtist: ref.id)
+                    itunesID = unique.sourceID
+                }
             }
         }
 
         // Fetch from both providers concurrently when both IDs are known.
+        let resolvedITunesID = itunesID
         async let itunesReleases: [ProviderRelease] = {
-            guard let itunesID else { return [] }
-            return try await itunes.releases(forArtistWithID: itunesID)
+            guard let resolvedITunesID else { return [] }
+            return try await itunes.releases(forArtistWithID: resolvedITunesID)
         }()
 
+        let resolvedMBID = mbID
         async let mbReleases: [ProviderRelease] = {
-            guard let mbID, let mb else { return [] }
-            return try await mb.releases(forArtistWithID: mbID)
+            guard let resolvedMBID, let mb else { return [] }
+            return try await mb.releases(forArtistWithID: resolvedMBID)
         }()
 
         // Tolerate one provider failing as long as the other succeeds.
@@ -133,11 +182,13 @@ final class ReleaseSyncEngine {
 
         let summary = try await store.apply(combined, toArtist: ref.id, isInitialSync: isInitialSync)
         lastSyncError = nil
-        lastSyncedAt = .now
+        recordSync(full: false)
+        // During syncAll() the enrichment pass runs once at the end instead of after every artist.
+        if !isSyncing { scheduleEnrichmentRefresh() }
         return summary
     }
 
-    /// Syncs every followed artist in the library.
+    /// Syncs every followed artist in the library in randomized order.
     @discardableResult
     func syncAll() async -> SyncSummary {
         guard !isSyncing else { return SyncSummary() }
@@ -146,19 +197,26 @@ final class ReleaseSyncEngine {
 
         var total = SyncSummary()
         do {
-            let artists = try await store.followedArtists()
+            let artists = try await store.followedArtists().shuffled()
+            var anySucceeded = false
             for artist in artists {
                 if let summary = try? await sync(artist: artist, isInitialSync: false) {
+                    anySucceeded = true
                     total.inserted += summary.inserted
                     total.updated += summary.updated
                     total.datesChanged += summary.datesChanged
                     total.insertedIDs += summary.insertedIDs
                 }
             }
-            lastSyncedAt = .now
+            // Count it as a full sync unless every artist failed (offline, say), so the next
+            // launch tries again instead of waiting for the next scheduled sync.
+            if anySucceeded || artists.isEmpty {
+                recordSync(full: true)
+            }
         } catch {
             lastSyncError = error.localizedDescription
         }
+        scheduleEnrichmentRefresh()
         return total
     }
 }
