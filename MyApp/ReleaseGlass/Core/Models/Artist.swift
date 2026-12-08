@@ -43,7 +43,7 @@ final class Artist {
     var notificationsEnabled: Bool = true
     var followedAt: Date = Date.now
     var lastSyncedAt: Date?
-    
+
     @Relationship(deleteRule: .cascade, inverse: \Release.artist)
     var releases: [Release]? = []
 

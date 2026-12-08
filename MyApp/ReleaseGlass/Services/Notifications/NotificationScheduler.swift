@@ -21,19 +21,72 @@ import Foundation
 import SwiftData
 import UserNotifications
 
+enum NotificationDefaultsKey {
+    static let enabled = "notificationsEnabled"
+    static let hour = "notificationHour"
+    static let minute = "notificationMinute"
+    static let artistScope = "notificationArtistScope"
+}
+
+enum NotificationArtistScope: String, CaseIterable, Identifiable {
+    case all
+    case selected
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: "All Followed Artists"
+        case .selected: "Selected Artists"
+        }
+    }
+}
+
 /// Schedules local macOS release-day notifications via `UNUserNotificationCenter`.
 @MainActor
 final class NotificationScheduler {
     private let center = UNUserNotificationCenter.current()
     private let modelContext: ModelContext
+    private let defaults: UserDefaults
 
-    init(modelContext: ModelContext) {
+    init(modelContext: ModelContext, defaults: UserDefaults = .standard) {
         self.modelContext = modelContext
+        self.defaults = defaults
+    }
+
+    var isGloballyEnabled: Bool {
+        if defaults.object(forKey: NotificationDefaultsKey.enabled) == nil {
+            return true
+        }
+        return defaults.bool(forKey: NotificationDefaultsKey.enabled)
+    }
+
+    var artistScope: NotificationArtistScope {
+        guard let raw = defaults.string(forKey: NotificationDefaultsKey.artistScope),
+              let scope = NotificationArtistScope(rawValue: raw) else {
+            return .all
+        }
+        return scope
+    }
+
+    var preferredHour: Int {
+        if defaults.object(forKey: NotificationDefaultsKey.hour) == nil {
+            return 9
+        }
+        return defaults.integer(forKey: NotificationDefaultsKey.hour)
+    }
+
+    var preferredMinute: Int {
+        if defaults.object(forKey: NotificationDefaultsKey.minute) == nil {
+            return 0
+        }
+        return defaults.integer(forKey: NotificationDefaultsKey.minute)
     }
 
     /// Requests alert + sound permission if not yet determined. Returns true if authorized.
     @discardableResult
     func requestAuthorizationIfNeeded() async -> Bool {
+        guard isGloballyEnabled else { return false }
         let settings = await center.notificationSettings()
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral:
@@ -47,8 +100,22 @@ final class NotificationScheduler {
         }
     }
 
+    /// Removes all pending release notifications from `UNUserNotificationCenter`.
+    func removeAllPendingReleaseNotifications() async {
+        let pending = await center.pendingNotificationRequests()
+        let releaseIDs = pending.map(\.identifier).filter { $0.hasPrefix("release.") }
+        if !releaseIDs.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: releaseIDs)
+        }
+    }
+
     /// Reconciles pending notifications against all upcoming day-precise releases in SwiftData.
     func reconcileAll() async {
+        guard isGloballyEnabled else {
+            await removeAllPendingReleaseNotifications()
+            return
+        }
+
         let descriptor = FetchDescriptor<Release>(
             predicate: #Predicate { $0.isHidden == false }
         )
@@ -56,16 +123,30 @@ final class NotificationScheduler {
 
         let now = Date.now
         let calendar = Calendar.current
+        let scope = artistScope
+        let hour = preferredHour
+        let minute = preferredMinute
         var validIdentifiers: Set<String> = []
 
         for release in releases {
             let identifier = Self.identifier(for: release.id)
+            let artistEligible: Bool = switch scope {
+            case .all:
+                release.artist?.isFollowing == true
+            case .selected:
+                release.artist?.isFollowing == true && release.artist?.notificationsEnabled == true
+            }
+
             guard
-                release.artist?.isFollowing == true,
-                release.artist?.notificationsEnabled == true,
+                artistEligible,
                 release.datePrecision == .day,
                 let releaseDate = release.releaseDate,
-                let fireDate = Self.morningFireDate(for: releaseDate, calendar: calendar),
+                let fireDate = Self.scheduledFireDate(
+                    for: releaseDate,
+                    hour: hour,
+                    minute: minute,
+                    calendar: calendar
+                ),
                 fireDate > now
             else {
                 continue
@@ -110,11 +191,16 @@ final class NotificationScheduler {
         "release.\(releaseID.uuidString)"
     }
 
-    /// Fires at 9:00 AM local time on the release date.
-    private static func morningFireDate(for releaseDate: Date, calendar: Calendar) -> Date? {
+    /// Fires at the user's chosen local hour and minute on the release date.
+    private static func scheduledFireDate(
+        for releaseDate: Date,
+        hour: Int,
+        minute: Int,
+        calendar: Calendar
+    ) -> Date? {
         var components = calendar.dateComponents([.year, .month, .day], from: releaseDate)
-        components.hour = 9
-        components.minute = 0
+        components.hour = hour
+        components.minute = minute
         components.second = 0
         return calendar.date(from: components)
     }

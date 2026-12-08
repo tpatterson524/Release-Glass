@@ -103,14 +103,14 @@ struct ArtistAvatar: View {
         .overlay {
             Circle().strokeBorder(
                 LinearGradient(
-                    colors: [Color.white.opacity(0.7), tint.opacity(0.25), Color.white.opacity(0.35)],
+                    colors: [Color.white.opacity(0.30), tint.opacity(0.1), Color.white.opacity(0.1)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
                 lineWidth: 1
             )
         }
-        .shadow(color: tint.opacity(0.3), radius: size * 0.2, y: size * 0.08)
+        .shadow(color: tint.opacity(0.07), radius: size * 0.1, y: size * 0.08)
         .task(id: [photoURL, fallbackArtworkURL]) {
             image = nil
             let candidates = [photoURL?.deezerSized(deezerSide), fallbackArtworkURL.map(smallerCover)].compactMap { $0 }

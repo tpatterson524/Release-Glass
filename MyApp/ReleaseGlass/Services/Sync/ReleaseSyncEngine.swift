@@ -36,6 +36,7 @@ final class ReleaseSyncEngine {
     private let store: ReleaseStore
     private let itunes: ITunesSearchProvider
     @ObservationIgnored private let photos: ArtistPhotoService
+    @ObservationIgnored private let spotifyLinks: SpotifyLinkService
     private let contactProvider: @Sendable () -> String
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -55,6 +56,7 @@ final class ReleaseSyncEngine {
         self.store = store
         self.itunes = itunes
         self.photos = ArtistPhotoService(store: store)
+        self.spotifyLinks = SpotifyLinkService()
         self.defaults = defaults
         self.contactProvider = contactProvider
         self.lastSyncedAt = defaults.object(forKey: DefaultsKey.lastSyncedAt) as? Date
@@ -72,9 +74,13 @@ final class ReleaseSyncEngine {
         }
     }
 
-    /// Looks up missing artist photos in the background. Never blocks or fails a sync.
-    private func schedulePhotoRefresh() {
-        Task { [photos] in await photos.refreshMissingPhotos() }
+    /// Looks up missing artist photos and Spotify album links in the background. Never blocks or fails a sync.
+    private func scheduleEnrichmentRefresh() {
+        let container = store.modelContainer
+        Task { [photos, spotifyLinks] in
+            await photos.refreshMissingPhotos()
+            await spotifyLinks.refreshMissingLinks(in: container)
+        }
     }
 
     private func makeMusicBrainz() -> MusicBrainzProvider? {
@@ -99,7 +105,7 @@ final class ReleaseSyncEngine {
 
     // MARK: Follow & Sync
 
-    /// Follows a search result, cross-links its iTunes/MusicBrainz IDs, and performs an initial catalog sync.
+    /// Follows a search result, cross-links its iTunes/MusicBrainz IDs when unambiguous, and performs an initial catalog sync.
     @discardableResult
     func followAndSync(_ found: ProviderArtist) async throws -> SyncSummary {
         let ref = try await store.follow(found)
@@ -115,19 +121,28 @@ final class ReleaseSyncEngine {
         var itunesID = ref.itunesID
         var mbID = ref.musicBrainzID
         let mb = makeMusicBrainz()
+        let targetNameKey = Release.normalisedKey(ref.name)
 
-        // Cross-resolve missing provider IDs so we get both 1000x1000 artwork AND announced future dates.
-        if mbID == nil, let mb {
-            if let resolved = try? await mb.resolveArtist(named: ref.name) {
-                try? await store.link(resolved, toArtist: ref.id)
-                mbID = resolved.sourceID
+        // Cross-resolve missing provider IDs ONLY when the target provider has a single
+        // unambiguous exact-name match. This prevents common artist names (e.g. "Henrik")
+        // from merging distinct artists' discographies onto one profile.
+        if mbID == nil, let mb, !targetNameKey.isEmpty {
+            if let matches = try? await mb.searchArtists(matching: ref.name) {
+                let exactMatches = matches.filter { Release.normalisedKey($0.name) == targetNameKey }
+                if exactMatches.count == 1, let unique = exactMatches.first {
+                    try? await store.link(unique, toArtist: ref.id)
+                    mbID = unique.sourceID
+                }
             }
         }
-        if itunesID == nil {
-            if let matches = try? await itunes.searchArtists(matching: ref.name),
-               let exact = matches.first(where: { Release.normalisedKey($0.name) == Release.normalisedKey(ref.name) }) {
-                try? await store.link(exact, toArtist: ref.id)
-                itunesID = exact.sourceID
+
+        if itunesID == nil, !targetNameKey.isEmpty {
+            if let matches = try? await itunes.searchArtists(matching: ref.name) {
+                let exactMatches = matches.filter { Release.normalisedKey($0.name) == targetNameKey }
+                if exactMatches.count == 1, let unique = exactMatches.first {
+                    try? await store.link(unique, toArtist: ref.id)
+                    itunesID = unique.sourceID
+                }
             }
         }
 
@@ -168,12 +183,12 @@ final class ReleaseSyncEngine {
         let summary = try await store.apply(combined, toArtist: ref.id, isInitialSync: isInitialSync)
         lastSyncError = nil
         recordSync(full: false)
-        // During syncAll() the photo pass runs once at the end instead of after every artist.
-        if !isSyncing { schedulePhotoRefresh() }
+        // During syncAll() the enrichment pass runs once at the end instead of after every artist.
+        if !isSyncing { scheduleEnrichmentRefresh() }
         return summary
     }
 
-    /// Syncs every followed artist in the library.
+    /// Syncs every followed artist in the library in randomized order.
     @discardableResult
     func syncAll() async -> SyncSummary {
         guard !isSyncing else { return SyncSummary() }
@@ -182,7 +197,7 @@ final class ReleaseSyncEngine {
 
         var total = SyncSummary()
         do {
-            let artists = try await store.followedArtists()
+            let artists = try await store.followedArtists().shuffled()
             var anySucceeded = false
             for artist in artists {
                 if let summary = try? await sync(artist: artist, isInitialSync: false) {
@@ -201,7 +216,7 @@ final class ReleaseSyncEngine {
         } catch {
             lastSyncError = error.localizedDescription
         }
-        schedulePhotoRefresh()
+        scheduleEnrichmentRefresh()
         return total
     }
 }

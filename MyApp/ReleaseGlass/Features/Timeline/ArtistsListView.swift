@@ -32,6 +32,17 @@ struct ArtistsListView: View {
         sort: \Artist.sortName
     ) private var artists: [Artist]
 
+    @State private var searchText = ""
+
+    private var filteredArtists: [Artist] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return artists }
+        return artists.filter { artist in
+            artist.name.localizedStandardContains(query) ||
+            artist.sortName.localizedStandardContains(query)
+        }
+    }
+
     var body: some View {
         if artists.isEmpty {
             ContentUnavailableView {
@@ -46,79 +57,126 @@ struct ArtistsListView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(artists) { artist in
-                        HStack(spacing: 14) {
-                            let standIn = artist.coverStandIn
-                            ArtistAvatar(
-                                photoURL: artist.imageURL,
-                                fallbackArtworkURL: standIn?.artworkURL,
-                                size: 40,
-                                tint: standIn?.palette.colors.first ?? .white
-                            )
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Text(
+                        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "\(artists.count) followed \(artists.count == 1 ? "artist" : "artists")"
+                        : "\(filteredArtists.count) of \(artists.count) artists"
+                    )
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(artist.name)
-                                    .font(.headline)
-                                HStack(spacing: 8) {
-                                    Text("\(artist.releases?.filter { !$0.isHidden }.count ?? 0) releases")
-                                    if let synced = artist.lastSyncedAt {
-                                        Text("· Synced \(synced.formatted(.relative(presentation: .named)))")
-                                    }
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            }
+                    Spacer(minLength: 8)
 
-                            Spacer()
-
-                            if syncEngine.syncingArtistIDs.contains(artist.id) {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Button {
-                                    Task {
-                                        let ref = ArtistRef(
-                                            id: artist.id,
-                                            name: artist.name,
-                                            itunesID: artist.itunesID,
-                                            musicBrainzID: artist.musicBrainzID
-                                        )
-                                        _ = try? await syncEngine.sync(artist: ref)
-                                    }
-                                } label: {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                                .buttonStyle(.borderless)
-                                .help("Sync \(artist.name)")
-                            }
-
-                            Button(role: .destructive) {
-                                Task {
-                                    try? await environment.store.unfollow(artistID: artist.id)
-                                }
-                            } label: {
-                                Text("Unfollow")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                        .padding(14)
-                        .glassPlate(cornerRadius: 18)
-                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .onTapGesture(count: 2) {
-                            if let url = artist.profileURL {
-                                openURL(url)
-                            }
-                        }
-                        .help(artist.profileHelpText ?? "")
-                    }
+                    LiquidGlassSearchBar(
+                        text: $searchText,
+                        prompt: "Search followed artists…"
+                    )
                 }
-                .padding(12)
+
+                if filteredArtists.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Matching Artists", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("No followed artists match \"\(searchText)\".")
+                    } actions: {
+                        Button("Clear Search") {
+                            withAnimation(.smooth) {
+                                searchText = ""
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(filteredArtists) { artist in
+                                HStack(spacing: 14) {
+                                    let standIn = artist.coverStandIn
+                                    ArtistAvatar(
+                                        photoURL: artist.imageURL,
+                                        fallbackArtworkURL: standIn?.artworkURL,
+                                        size: 40,
+                                        tint: standIn?.palette.colors.first ?? .white
+                                    )
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(artist.name)
+                                            .font(.headline)
+                                        HStack(spacing: 6) {
+                                            let releaseCount = artist.releases?.filter { !$0.isHidden }.count ?? 0
+                                            Text("\(releaseCount) \(releaseCount == 1 ? "release" : "releases")")
+
+                                            Text("·")
+                                                .foregroundStyle(.tertiary)
+
+                                            Text("Following since \(artist.followedAt.formatted(date: .abbreviated, time: .omitted))")
+                                                .help("Followed \(artist.followedAt.formatted(.relative(presentation: .named))) (\(artist.followedAt.formatted(date: .long, time: .shortened)))")
+
+                                            if let synced = artist.lastSyncedAt {
+                                                Text("·")
+                                                    .foregroundStyle(.tertiary)
+
+                                                Text("Last sync \(synced.formatted(.relative(presentation: .named)))")
+                                            }
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    if syncEngine.syncingArtistIDs.contains(artist.id) {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    } else {
+                                        Button {
+                                            Task {
+                                                let ref = ArtistRef(
+                                                    id: artist.id,
+                                                    name: artist.name,
+                                                    itunesID: artist.itunesID,
+                                                    musicBrainzID: artist.musicBrainzID
+                                                )
+                                                _ = try? await syncEngine.sync(artist: ref)
+                                            }
+                                        } label: {
+                                            Image(systemName: "arrow.clockwise")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Sync \(artist.name)")
+                                    }
+
+                                    Button(role: .destructive) {
+                                        Task {
+                                            try? await environment.store.unfollow(artistID: artist.id)
+                                        }
+                                    } label: {
+                                        Text("Unfollow")
+                                            .font(.caption)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                                .padding(14)
+                                .glassPlate(cornerRadius: 18)
+                                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .onTapGesture(count: 2) {
+                                    if let url = artist.profileURL {
+                                        openURL(url)
+                                    }
+                                }
+                                .help(artist.profileHelpText ?? "")
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .scrollIndicators(.hidden)
+                }
             }
-            .scrollIndicators(.hidden)
         }
     }
 }

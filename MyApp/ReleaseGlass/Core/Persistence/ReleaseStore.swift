@@ -60,11 +60,15 @@ actor ReleaseStore {
         }
     }
 
-    /// Follows an artist found via a provider search, reusing an existing record when one matches.
+    /// Follows an artist found via a provider search, reusing an existing record when one matches
+    /// the exact provider source ID.
     @discardableResult
     func follow(_ found: ProviderArtist) throws -> ArtistRef {
         let artist: Artist
         if let existing = try existingArtist(matching: found) {
+            if !existing.isFollowing {
+                existing.followedAt = .now
+            }
             existing.isFollowing = true
             artist = existing
         } else {
@@ -81,7 +85,7 @@ actor ReleaseStore {
         return ArtistRef(id: artist.id, name: artist.name, itunesID: artist.itunesID, musicBrainzID: artist.musicBrainzID)
     }
 
-    /// Records the other provider's ID for an artist, e.g. after `MusicBrainzProvider.resolveArtist`.
+    /// Records the other provider's ID for an artist, e.g. after unambiguous cross-provider resolution.
     func link(_ found: ProviderArtist, toArtist artistID: UUID) throws {
         let artist = try requireArtist(artistID)
         switch found.source {
@@ -94,15 +98,23 @@ actor ReleaseStore {
         try modelContext.save()
     }
 
+    /// Unfollows an artist and clears its cached releases so a subsequent re-follow
+    /// starts cleanly without stale or cross-merged catalog items.
     func unfollow(artistID: UUID) throws {
         let artist = try requireArtist(artistID)
         artist.isFollowing = false
+        artist.lastSyncedAt = nil
+        if let cachedReleases = artist.releases {
+            for release in cachedReleases {
+                modelContext.delete(release)
+            }
+        }
         try modelContext.save()
     }
 
     // MARK: Releases
 
-    /// Merges provider results into the library. Safe to call repeatedly and with results from several providers.
+    /// Merges provider results into the library scoped strictly to `artistID`.
     ///
     /// Merge rules: the more precise date wins; iTunes exact dates beat other exact dates; MusicBrainz
     /// types beat iTunes inferred types; iTunes 1000x1000 artwork beats Cover Art Archive fallbacks.
@@ -116,7 +128,7 @@ actor ReleaseStore {
         for dto in incoming {
             let key = Release.makeDedupeKey(artistName: artist.name, title: dto.title)
 
-            if let release = try insertedThisPass[key] ?? existingRelease(withKey: key) {
+            if let release = try insertedThisPass[key] ?? existingRelease(withKey: key, forArtistID: artist.id) {
                 let outcome = merge(dto, into: release)
                 if outcome.changed { summary.updated += 1 }
                 if outcome.dateChanged { summary.datesChanged.append(release.id) }
@@ -175,8 +187,13 @@ actor ReleaseStore {
         return artist
     }
 
-    private func existingRelease(withKey key: String) throws -> Release? {
-        var descriptor = FetchDescriptor<Release>(predicate: #Predicate { $0.dedupeKey == key })
+    /// Looks up an existing release matching `key` that belongs strictly to `artistID`,
+    /// preventing distinct artists who share a name from sharing or stealing releases.
+    private func existingRelease(withKey key: String, forArtistID artistID: UUID) throws -> Release? {
+        let targetArtistID: UUID? = artistID
+        var descriptor = FetchDescriptor<Release>(
+            predicate: #Predicate { $0.dedupeKey == key && $0.artist?.id == targetArtistID }
+        )
         descriptor.fetchLimit = 1
         return try modelContext.fetch(descriptor).first
     }

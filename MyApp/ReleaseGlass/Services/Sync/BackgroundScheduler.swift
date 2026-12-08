@@ -57,7 +57,9 @@ final class BackgroundScheduler {
 
         launchTask = Task { [weak self] in
             guard let self else { return }
-            _ = await self.notifications.requestAuthorizationIfNeeded()
+            if self.notifications.isGloballyEnabled {
+                _ = await self.notifications.requestAuthorizationIfNeeded()
+            }
 
             let syncedRecently = self.syncEngine.lastFullSyncAt.map {
                 Date.now.timeIntervalSince($0) < Self.launchSyncThreshold
@@ -96,6 +98,14 @@ final class BackgroundScheduler {
 
     func runCycle() async {
         _ = await syncEngine.syncAll()
+        await notifications.reconcileAll()
+    }
+
+    /// Re-schedules or clears pending release notifications immediately after Settings change.
+    func reconcileNotifications() async {
+        if notifications.isGloballyEnabled {
+            _ = await notifications.requestAuthorizationIfNeeded()
+        }
         await notifications.reconcileAll()
     }
 

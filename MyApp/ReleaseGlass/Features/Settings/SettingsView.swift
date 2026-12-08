@@ -18,9 +18,11 @@
 //
 
 import AppKit
+import SwiftData
 import SwiftUI
+import UserNotifications
 
-/// Background syncing, provider status, and MusicBrainz contact configuration. Open with ⌘, once the app is running.
+/// Background syncing, notification preferences, provider status, and MusicBrainz contact configuration. Open with ⌘, once the app is running.
 struct SettingsView: View {
     private enum Status: Equatable {
         case idle
@@ -29,15 +31,91 @@ struct SettingsView: View {
         case failed(String)
     }
 
+    @Environment(\.modelContext) private var modelContext
+    @Query(
+        filter: #Predicate<Artist> { $0.isFollowing == true },
+        sort: \Artist.sortName
+    ) private var followedArtists: [Artist]
+
     @AppStorage("musicBrainzContact") private var musicBrainzContact = ""
     @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
+    @AppStorage(NotificationDefaultsKey.enabled) private var notificationsEnabled = true
+    @AppStorage(NotificationDefaultsKey.hour) private var notificationHour = 9
+    @AppStorage(NotificationDefaultsKey.minute) private var notificationMinute = 0
+    @AppStorage(NotificationDefaultsKey.artistScope) private var notificationArtistScopeRaw = NotificationArtistScope.all.rawValue
+
     @State private var status: Status = .idle
     @State private var opensAtLogin = LoginItem.isRegistered
     @State private var loginItemNeedsApproval = LoginItem.needsApproval
     @State private var loginItemError: String?
+    @State private var systemNotificationStatus: UNAuthorizationStatus = .notDetermined
+
+    private var artistScope: NotificationArtistScope {
+        NotificationArtistScope(rawValue: notificationArtistScopeRaw) ?? .all
+    }
+
+    private var notificationTimeBinding: Binding<Date> {
+        Binding(
+            get: {
+                var components = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+                components.hour = notificationHour
+                components.minute = notificationMinute
+                return Calendar.current.date(from: components) ?? .now
+            },
+            set: { newDate in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: newDate)
+                notificationHour = components.hour ?? 9
+                notificationMinute = components.minute ?? 0
+                scheduleReconcile()
+            }
+        )
+    }
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Enable release-day notifications", isOn: $notificationsEnabled)
+                    .onChange(of: notificationsEnabled) { _, _ in
+                        scheduleReconcile()
+                    }
+
+                if notificationsEnabled && systemNotificationStatus == .denied {
+                    HStack {
+                        Label("Notifications are blocked in macOS System Settings.", systemImage: "bell.slash.fill")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Open Settings") {
+                            openSystemNotificationSettings()
+                        }
+                    }
+                }
+
+                if notificationsEnabled {
+                    DatePicker(
+                        "Notification time",
+                        selection: notificationTimeBinding,
+                        displayedComponents: .hourAndMinute
+                    )
+
+                    Picker("Notify for", selection: $notificationArtistScopeRaw) {
+                        ForEach(NotificationArtistScope.allCases) { scope in
+                            Text(scope.label).tag(scope.rawValue)
+                        }
+                    }
+                    .onChange(of: notificationArtistScopeRaw) { _, _ in
+                        scheduleReconcile()
+                    }
+
+                    if artistScope == .selected {
+                        selectedArtistsList
+                    }
+                }
+            } header: {
+                Text("Notifications")
+            } footer: {
+                Text("Sends a local macOS alert on the morning an upcoming release with an exact release date drops.")
+            }
+
             Section {
                 Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
                 if loginItemNeedsApproval {
@@ -89,10 +167,99 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 500)
-        .onAppear(perform: refreshLoginItem)
-        // Login Items can be changed in System Settings while this window stays open; check again on return.
+        .onAppear {
+            refreshLoginItem()
+            Task { await refreshNotificationStatus() }
+        }
+        // Login Items & Notification permissions can be changed in System Settings while this window stays open.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshLoginItem()
+            Task { await refreshNotificationStatus() }
+        }
+    }
+
+    @ViewBuilder
+    private var selectedArtistsList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                let enabledCount = followedArtists.filter(\.notificationsEnabled).count
+                Text("\(enabledCount) of \(followedArtists.count) artists enabled")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button("All") {
+                    setAllArtistsNotifications(true)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .disabled(followedArtists.isEmpty)
+
+                Text("·")
+                    .foregroundStyle(.secondary)
+
+                Button("None") {
+                    setAllArtistsNotifications(false)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .disabled(followedArtists.isEmpty)
+            }
+
+            if followedArtists.isEmpty {
+                Text("Follow an artist first to customize per-artist alerts.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(followedArtists) { artist in
+                            Toggle(artist.name, isOn: Binding(
+                                get: { artist.notificationsEnabled },
+                                set: { newValue in
+                                    artist.notificationsEnabled = newValue
+                                    try? modelContext.save()
+                                    scheduleReconcile()
+                                }
+                            ))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 150)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func setAllArtistsNotifications(_ enabled: Bool) {
+        for artist in followedArtists {
+            artist.notificationsEnabled = enabled
+        }
+        try? modelContext.save()
+        scheduleReconcile()
+    }
+
+    private func scheduleReconcile() {
+        Task {
+            let scheduler = NotificationScheduler(modelContext: modelContext)
+            if notificationsEnabled {
+                _ = await scheduler.requestAuthorizationIfNeeded()
+            }
+            await scheduler.reconcileAll()
+            await refreshNotificationStatus()
+        }
+    }
+
+    private func refreshNotificationStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        systemNotificationStatus = settings.authorizationStatus
+    }
+
+    private func openSystemNotificationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+            NSWorkspace.shared.open(url)
         }
     }
 

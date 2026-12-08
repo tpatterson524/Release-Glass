@@ -22,6 +22,7 @@ import SwiftUI
 
 struct ReleaseDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var environment
     @Bindable var release: Release
 
     var body: some View {
@@ -44,7 +45,17 @@ struct ReleaseDetailSheet: View {
             .glassPlate(cornerRadius: 24)
             .padding(16)
         }
-        .frame(width: 500, height: 430)
+        .frame(width: 500, height: 460)
+        .task(id: release.id) {
+            guard release.spotifyURL == nil else { return }
+            if let resolved = await SpotifyLinkService().resolveSpotifyURL(
+                releaseGroupID: release.musicBrainzReleaseGroupID,
+                artistName: release.artist?.name,
+                releaseTitle: release.title
+            ) {
+                release.spotifyURL = resolved
+            }
+        }
     }
 
     // MARK: Header
@@ -69,10 +80,42 @@ struct ReleaseDetailSheet: View {
                     .font(.title2.weight(.bold))
                     .lineLimit(2)
 
-                Text(release.artist?.name ?? "Unknown Artist")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    if let artist = release.artist {
+                        ArtistAvatar(
+                            photoURL: artist.imageURL,
+                            fallbackArtworkURL: release.artworkURL,
+                            size: 24,
+                            tint: release.palette.colors.first ?? .white
+                        )
+
+                        Text(artist.name)
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        if artist.isFollowing {
+                            Button(role: .destructive) {
+                                Task {
+                                    try? await environment.store.unfollow(artistID: artist.id)
+                                    await environment.notifications.reconcileAll()
+                                    dismiss()
+                                }
+                            } label: {
+                                Text("Unfollow")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .help("Stop tracking \(artist.name)")
+                        }
+                    } else {
+                        Text("Unknown Artist")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
 
                 if !release.palette.hexes.isEmpty {
                     HStack(spacing: 5) {
@@ -237,33 +280,48 @@ struct ReleaseDetailSheet: View {
     // MARK: Actions
 
     private var actionBar: some View {
-        HStack(spacing: 12) {
-            if let storeURL = release.storeURL {
-                Link(destination: storeURL) {
-                    Label(
-                        release.itunesID != nil ? "Open in Apple Music" : "Open on MusicBrainz",
-                        systemImage: "arrow.up.right.square"
-                    )
+        VStack(alignment: .leading, spacing: 10) {
+            if let spotifyURL = release.spotifyDestinationURL {
+                Link(destination: spotifyURL) {
+                    Label("Open in Spotify", systemImage: "arrow.up.right.square")
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
             }
 
-            Button {
-                release.isNew.toggle()
-            } label: {
-                Label(release.isNew ? "Mark as Seen" : "Mark as New", systemImage: "sparkles")
-            }
-            .buttonStyle(.bordered)
+            HStack(spacing: 0) {
+                if let storeURL = release.storeURL {
+                    Link(destination: storeURL) {
+                        Label(
+                            release.itunesID != nil ? "Open in Apple Music" : "Open on MusicBrainz",
+                            systemImage: "arrow.up.right.square"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .fixedSize(horizontal: true, vertical: false)
 
-            Spacer()
+                    Spacer(minLength: 0)
+                }
 
-            Button(role: .destructive) {
-                release.isHidden = true
-                dismiss()
-            } label: {
-                Label("Hide", systemImage: "eye.slash")
+                Button {
+                    release.isNew.toggle()
+                } label: {
+                    Label(release.isNew ? "Mark as Seen" : "Mark as New", systemImage: "sparkles")
+                }
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: true, vertical: false)
+
+                Spacer(minLength: 0)
+
+                Button(role: .destructive) {
+                    release.isHidden = true
+                    dismiss()
+                } label: {
+                    Label("Hide", systemImage: "eye.slash")
+                }
+                .buttonStyle(.bordered)
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(.bordered)
         }
     }
 }

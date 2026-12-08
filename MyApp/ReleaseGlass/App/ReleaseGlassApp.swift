@@ -61,6 +61,7 @@ struct ReleaseGlassApp: App {
 
         Settings {
             SettingsView()
+                .modelContainer(environment.container)
         }
 
         MenuBarExtra("Release Glass", systemImage: "music.note.list", isInserted: $showMenuBarIcon) {

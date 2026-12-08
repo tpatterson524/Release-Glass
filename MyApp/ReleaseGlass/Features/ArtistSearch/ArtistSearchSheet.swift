@@ -42,7 +42,20 @@ struct ArtistSearchSheet: View {
         Set(followedArtists.compactMap(\.musicBrainzID))
     }
 
+    /// Counts how many search hits share a normalized name so we can show extra disambiguation
+    /// context (like provider ID or genre) when multiple distinct artists have the exact same name.
+    private var nameCollisionCounts: [String: Int] {
+        var counts: [String: Int] = [:]
+        for artist in results {
+            let key = Release.normalisedKey(artist.name)
+            counts[key, default: 0] += 1
+        }
+        return counts
+    }
+
     var body: some View {
+        let collisions = nameCollisionCounts
+
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
@@ -70,7 +83,7 @@ struct ArtistSearchSheet: View {
 
             Divider()
 
-            resultsContent
+            resultsContent(collisions: collisions)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 520, height: 420, alignment: .top)
@@ -80,7 +93,7 @@ struct ArtistSearchSheet: View {
     }
 
     @ViewBuilder
-    private var resultsContent: some View {
+    private func resultsContent(collisions: [String: Int]) -> some View {
         if let errorMessage {
             ContentUnavailableView(
                 "Search Failed",
@@ -97,6 +110,8 @@ struct ArtistSearchSheet: View {
             )
         } else {
             List(results) { artist in
+                let isAmbiguousName = (collisions[Release.normalisedKey(artist.name)] ?? 0) > 1
+
                 HStack(spacing: 12) {
                     SearchResultAvatar(artistName: artist.name)
 
@@ -109,10 +124,18 @@ struct ArtistSearchSheet: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(.quaternary, in: Capsule())
-                            if let detail = artist.detail {
+
+                            if let detail = artist.detail, !detail.isEmpty {
                                 Text(detail)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            if isAmbiguousName {
+                                Text("ID \(shortID(for: artist))")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.tertiary)
                                     .lineLimit(1)
                             }
                         }
@@ -132,6 +155,15 @@ struct ArtistSearchSheet: View {
                 .help(artist.profileHelpText ?? "")
             }
             .listStyle(.inset)
+        }
+    }
+
+    private func shortID(for artist: ProviderArtist) -> String {
+        switch artist.source {
+        case .itunes:
+            return artist.sourceID
+        case .musicBrainz:
+            return String(artist.sourceID.prefix(8))
         }
     }
 
@@ -177,11 +209,22 @@ struct ArtistSearchSheet: View {
         defer { isSearching = false }
 
         do {
-            results = try await syncEngine.searchArtists(matching: trimmed)
+            let raw = try await syncEngine.searchArtists(matching: trimmed)
+            results = Self.deduplicateExactIDs(raw)
         } catch is CancellationError {
             // Ignore cancelled typing tasks
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Removes only true duplicate entries that share the exact same `(source, sourceID)`,
+    /// keeping distinct artists who happen to share the same name separated.
+    private static func deduplicateExactIDs(_ raw: [ProviderArtist]) -> [ProviderArtist] {
+        var seen = Set<String>()
+        return raw.filter { artist in
+            let key = "\(artist.source.rawValue)::\(artist.sourceID)"
+            return seen.insert(key).inserted
         }
     }
 
