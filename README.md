@@ -152,54 +152,13 @@ flowchart LR
     UI -->|@Query| SD
     NS --> SD
 
-
+```
 - **Value types between layers.** Providers return plain `Sendable` structs (`ProviderArtist`, `ProviderRelease`) and never touch SwiftData models. The store hands back `ArtistRef` snapshots in the same way.
 - **One actor owns all background writes.** `ReleaseStore` is a `@ModelActor` with its own `ModelContext`. The UI reads the same store through `@Query` on the main context.
 - **Provider protocol.** `ReleaseProvider` (`searchArtists`, `releases(forArtistWithID:)`) makes it straightforward to add another catalog.
 - **Shared request throttles.** Each catalog has one `RequestThrottle` actor shared by every caller, so the whole app stays within that service's rate limit.
 - **Local-only, CloudKit-ready.** The store explicitly disables CloudKit and App Groups, so the app builds with a **free Personal Team**. The models still follow CloudKit's rules (default values, optional relationships, no `.unique`), so iCloud sync can be turned on later.
 - **Safe date handling.** `PartialDate` parses `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, and full ISO timestamps, and stores each date at **local noon** so it never shifts a day across time zones or daylight-saving changes.
-
-### Project layout
-
-```
-MyApp/
-├── ReleaseGlass/
-│   ├── App/
-│   │   ├── ReleaseGlassApp.swift        # @main, window, menu commands, Settings scene
-│   │   ├── AppEnvironment.swift         # Builds and wires the store, sync engine, schedulers, and updater
-│   │   ├── AppUpdater.swift             # Sparkle: daily update checks, Check for Updates…
-│   │   └── LoginItem.swift              # Open at login (SMAppService); starts hidden when it does
-│   ├── Core/
-│   │   ├── Models/                      # Artist, Release (+ DatePrecision, ReleaseStatus), ReleaseType
-│   │   └── Persistence/                 # Local SwiftData container, ReleaseStore (@ModelActor, merge logic)
-│   ├── DesignSystem/
-│   │   ├── LiquidGlass.swift            # liquidGlassCard (custom) + glassPlate (system Liquid Glass)
-│   │   ├── AmbientBackdrop.swift        # ArtworkPalette + animated MeshGradient backdrop
-│   │   └── GlassPreview.swift           # Xcode preview of the design using sample data
-│   ├── Features/
-│   │   ├── ArtistSearch/                # Search and follow sheet
-│   │   ├── MenuBar/                     # Menu bar icon's menu: last sync, Sync Now, Open, Quit
-│   │   ├── ReleaseDetail/               # Release detail sheet
-│   │   ├── Settings/                    # Open at login, menu bar icon, catalogs, MusicBrainz contact
-│   │   ├── Sidebar/                     # Navigation, counts, Sync Now
-│   │   └── Timeline/                    # Main grid, release cards, followed-artists list
-│   └── Services/
-│       ├── Artwork/PaletteExtractor.swift
-│       ├── Notifications/NotificationScheduler.swift
-│       ├── Providers/                   # ReleaseProvider protocol, iTunes, MusicBrainz, PartialDate
-│       └── Sync/                        # ReleaseSyncEngine, BackgroundScheduler
-├── Assets.xcassets/                     # App icon set
-├── Release Glass.icon/                  # Icon Composer source
-└── LICENSE-Sparkle                      # Sparkle's license, shipped inside the app
-Config/
-├── Info.plist                           # Sparkle keys (feed, public EdDSA key, signed-feed rules)
-└── ReleaseGlass.entitlements            # Sandbox access to Sparkle's installer service
-scripts/                                 # release.sh and its helpers (see RELEASING.md)
-release-notes/                           # One Markdown file per version, shown in the update window
-VERSION                                  # The version the next release will have
-Release Glass.xcodeproj/
-```
 
 ---
 
