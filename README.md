@@ -112,7 +112,14 @@ Release Glass combines **two free, public catalogs** without requiring accounts,
 | **Artwork** | `100x100bb` thumbnail URLs upgraded to `1000x1000bb` and downsampled to `420px` Retina thumbnails via `ImageIO` | Cover Art Archive (`front-500`) fallback |
 | **Rate limiting** | Spaced **3.1 s** apart (~20 req/min) with automatic backoff on `403`/`429` | Spaced **1.1 s** apart (~1 req/sec) with automatic backoff on `503` |
 
-When the same release arrives from both catalogs, `ReleaseStore` deduplicates it **strictly within that artist's catalog** using a normalized `artist|title` key (stripping accents, punctuation, and `" - Single"` / `" - EP"` suffixes):
+When the same release arrives from both catalogs, `ReleaseStore` deduplicates it **strictly within that artist's catalog**:
+
+1. **Same catalog ID:** a release a catalog sent before always matches its earlier copy.
+2. **Same title and kind:** otherwise it matches a release with the same normalized `artist|title` key (stripping case, accents, punctuation, and `" - Single"` / `" - EP"` suffixes) **and the same kind**: a single or EP only matches a single or EP, and an album only matches an album. This keeps a **single and the album named after it** apart, while an album's explicit and clean editions still merge. The kind comes from each catalog's main classification, so a remix single or a live EP still counts as a single or EP.
+
+A release linked to one catalog's single and the other catalog's album (earlier versions could do this) is repaired on the next sync. It keeps its iTunes copy and takes its details from it, and the MusicBrainz copy is matched again. If that leaves the same release split in two, one half from each catalog, the halves are put back together, keeping hidden and seen state from both.
+
+When two copies match, these rules decide what's kept:
 
 | Field | Merge rule |
 |---|---|
